@@ -163,6 +163,7 @@
     /* lightbox opbouwen */
     const lb = document.createElement("div");
     lb.className = "lb"; lb.hidden = true;
+    lb.tabIndex = -1;
     lb.setAttribute("role", "dialog"); lb.setAttribute("aria-modal", "true"); lb.setAttribute("aria-label", "Fotoweergave");
     lb.innerHTML = `
       <div class="lb-stage">
@@ -388,7 +389,7 @@
       if (pref && window.innerWidth > 820 && (pref === "info" || state.on)) setPanel(pref, false); else setPanel(null, false);
       lastW = el.track.clientWidth;
       show(i, true);
-      $(".lb-close", lb).focus({ preventScroll: true });
+      lb.focus({ preventScroll: true });
     }
     function close(fromPop = false) {
       if (lb.hidden || !lb.classList.contains("show")) return;
@@ -458,13 +459,12 @@
       });
     }
 
-    async function toggleLike(viaDouble = false) {
+    async function toggleLike() {
       if (!state.on || !ask.hidden) return;
       const p = photos[cur], k = key(p);
       const was = state.mine.has(k);
-      if (viaDouble) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); if (was) return; }
       if (!was && !store.get("fa_name") && !store.get("fa_anon")) await askName();
-      if (!was && !viaDouble) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); }
+      if (!was) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); }
       was ? state.mine.delete(k) : state.mine.add(k);
       state.likes[k] = Math.max(0, (state.likes[k] || 0) + (was ? -1 : 1));
       paintActions(); paintTile(p); paintHead();
@@ -548,9 +548,8 @@
       try { await navigator.clipboard.writeText(url); toast("Link gekopieerd"); } catch (e) { prompt("Kopieer de link:", url); }
     });
     // tijdens het schuiven de huidige foto bijhouden
-    let lastW = 0, lastTap = 0;
+    let lastW = 0;
     el.track.addEventListener("scroll", () => {
-      lastTap = 0;
       if (lb.hidden) return;
       const i = indexAt();
       if (i !== cur) show(i);
@@ -560,14 +559,6 @@
       const w = el.track.clientWidth;
       if (!lb.hidden && w && w !== lastW) { lastW = w; el.track.scrollLeft = cur * step(); }
     }).observe(el.track);
-
-    // dubbeltik/dubbelklik = vind ik leuk
-    el.track.addEventListener("dblclick", (e) => { if (e.target.closest(".lb-img")) toggleLike(true); });
-    el.track.addEventListener("touchend", (e) => {
-      if (e.changedTouches.length !== 1 || !e.target.closest(".lb-img")) return;
-      const now = Date.now();
-      if (now - lastTap < 300) { e.preventDefault(); toggleLike(true); lastTap = 0; } else lastTap = now;
-    });
 
     // omlaag vegen = sluiten (opzij vegen doet de schuifbaan zelf)
     let sx = 0, sy = 0, st = 0, multi = false;
