@@ -83,8 +83,8 @@
     if (!token) {
       box.innerHTML = `<h2>Koppel dit toestel</h2>
         <p class="muted">Vul de koppelcode in die je van Claude hebt gekregen.</p>
-        <form id="pair" class="pair"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required>
-        <button class="btn dark" type="submit">Koppelen</button></form><p class="err" id="err"></p>`;
+        <form id="pair" class="pair"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cijfers" aria-label="Koppelcode" required>
+        <button class="btn dark" type="submit">Koppelen</button></form><p class="err" id="err" role="status" aria-live="polite"></p>`;
       $("#pair").addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
@@ -110,7 +110,7 @@
     if (sub && Notification.permission === "granted") {
       box.innerHTML = `<h2>Meldingen staan aan ✓</h2>
         <p class="muted">Je krijgt meteen een melding bij elke like en reactie.</p>
-        <p><button class="btn dark" id="test" type="button">Stuur testmelding</button></p><p class="err" id="err"></p>`;
+        <p><button class="btn dark" id="test" type="button">Stuur testmelding</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
       $("#test").addEventListener("click", async () => {
         try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Verstuurd ✓" : "Niet aangekomen: " + (d.errors || []).join("; "); }
         catch (err) { $("#err").textContent = err.message; }
@@ -119,7 +119,7 @@
     }
     box.innerHTML = `<h2>Meldingen aanzetten</h2>
       <p class="muted">Krijg een melding als iemand een foto liket of reageert.</p>
-      <p><button class="btn dark" id="enable" type="button">Meldingen aanzetten</button></p><p class="err" id="err"></p>`;
+      <p><button class="btn dark" id="enable" type="button">Meldingen aanzetten</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
     $("#enable").addEventListener("click", async () => {
       try {
         const perm = await Notification.requestPermission();

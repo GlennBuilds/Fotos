@@ -33,6 +33,7 @@
           let tried = "";
           try { tried = sessionStorage.getItem("fa_v") || ""; sessionStorage.setItem("fa_v", d.v); } catch (e) { /* */ }
           if (tried === d.v) return; // al één keer geprobeerd: niet blijven herladen
+          try { sessionStorage.setItem("fa_y", String(window.scrollY)); } catch (e) { /* */ }
           const next = new URL(location.href);
           next.searchParams.set("v", d.v);
           location.replace(next.href);
@@ -43,6 +44,10 @@
     document.addEventListener("visibilitychange", run);
   }
   checkVersion("app.js");
+  try {
+    const y = sessionStorage.getItem("fa_y");
+    if (y) { sessionStorage.setItem("fa_y", ""); addEventListener("load", () => scrollTo(0, +y)); }
+  } catch (e) { /* */ }
 
   const clientId = (() => {
     let id = store.get("fa_client");
@@ -56,7 +61,8 @@
   async function api(path, opts = {}) {
     const init = { method: opts.method || "GET", headers: {} };
     if (opts.body) { init.body = JSON.stringify(opts.body); init.headers["Content-Type"] = "application/json"; }
-    const r = await fetch(API + path, init);
+    let r;
+    try { r = await fetch(API + path, init); } catch (e) { throw new Error("Geen verbinding. Probeer het zo nog eens."); }
     let data = {};
     try { data = await r.json(); } catch (e) { /* leeg */ }
     if (!r.ok) throw new Error(data.error || "Er ging iets mis, probeer het later nog eens.");
@@ -101,8 +107,9 @@
 
   /* ------------------------------------------------------------ home */
   function initHome() {
-    const top = $(".topbar"), hero = $(".hero");
-    const solid = () => top && top.classList.toggle("solid", !hero || window.scrollY > hero.offsetHeight - 60);
+    const top = $(".topbar"), hero = $(".hero"), heroText = hero && $(".hero-text", hero);
+    // vast worden zodra de herotekst onder de menubalk komt (anders staat witte tekst over witte tekst)
+    const solid = () => top && top.classList.toggle("solid", !heroText || heroText.getBoundingClientRect().top < top.offsetHeight + 8);
     solid();
     window.addEventListener("scroll", solid, { passive: true });
     const chips = $$(".chip");
@@ -126,6 +133,12 @@
       apply();
     }));
     if (q) q.addEventListener("input", apply);
+    const clear = $("#clear");
+    if (clear) clear.addEventListener("click", () => {
+      q.value = ""; cat = "";
+      chips.forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.cat === "")));
+      apply(); q.focus();
+    });
   }
 
   /* ------------------------------------------------------------ album */
@@ -168,21 +181,22 @@
           <div class="lb-species" hidden></div>
           <div class="lb-exif"></div>
           <div class="lb-likers" hidden></div>
+          <p class="lb-me" hidden></p>
           <ol class="lb-comments"></ol>
           <p class="lb-note"></p>
         </div>
         <form class="lb-form" autocomplete="on">
           <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-          <textarea name="text" rows="2" maxlength="1000" placeholder="Schrijf een reactie…" required></textarea>
-          <div class="row"><input name="name" maxlength="40" placeholder="Je naam" autocomplete="given-name" required><button type="submit">Plaatsen</button></div>
+          <textarea name="text" rows="2" maxlength="1000" placeholder="Schrijf een reactie…" aria-label="Reactie" required></textarea>
+          <div class="row"><input name="name" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name" required><button type="submit">Plaatsen</button></div>
         </form>
       </aside>
       <div class="lb-ask" hidden>
-        <form class="lb-ask-card">
-          <h2>Wie ben je?</h2>
-          <p>Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like komt. Dit vragen we maar één keer.</p>
-          <input name="n" maxlength="40" placeholder="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Overslaan</button><button type="submit">Opslaan</button></div>
+        <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
+          <h2 id="lb-ask-h">Wie ben je?</h2>
+          <p id="lb-ask-p">Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like komt. Dit vragen we op dit toestel maar één keer.</p>
+          <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
+          <div class="row"><button type="button" class="skip">Overslaan</button><button type="submit" disabled>Opslaan</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -234,6 +248,9 @@
       const b = $(".badges", t);
       b.innerHTML = (l ? `<span class="h">${I.heart}${l}</span>` : "") + (c ? `<span>${I.talk}${c}</span>` : "");
       t.classList.toggle("has-badges", !!(l || c));
+      let me = $(".me", t);
+      if (!me) { me = document.createElement("span"); me.className = "me"; me.innerHTML = I.heart; t.append(me); }
+      me.hidden = !state.mine.has(key(p));
     }
     function paintHead() {
       const s = $(".album-stats"); if (!s || !state.on) return;
@@ -241,7 +258,7 @@
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
       const on = document.documentElement.classList.contains("show-counts");
       s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span><span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` +
-        `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Toon bij foto's</button>`;
+        `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`;
       s.hidden = !(l || c);
     }
     function setCounts(on) {
@@ -281,10 +298,16 @@
       }
     }
 
+    function paintMe() {
+      const box = $(".lb-me", lb), name = store.get("fa_name");
+      box.hidden = !state.on;
+      box.innerHTML = name ? `Je liket als ${escHtml(name)} · <button type="button">Wijzig</button>`
+        : `Je liket zonder naam · <button type="button">Naam invullen</button>`;
+    }
     function paintActions() {
       const p = photos[cur]; if (!p) return;
       const k = key(p);
-      paintWho();
+      paintWho(); paintMe();
       el.like.setAttribute("aria-pressed", String(state.mine.has(k)));
       $(".n", el.like).textContent = state.likes[k] || 0;
       $(".n", el.talk).textContent = state.comments[k] || 0;
@@ -353,6 +376,7 @@
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
       lb.hidden = false;
       document.documentElement.classList.add("lb-open");
+      $$("body > :not(.lb)").forEach((x) => { x.inert = true; });
       requestAnimationFrame(() => lb.classList.add("show"));
       const pref = store.get("fa_panel");
       if (pref && window.innerWidth > 820 && (pref === "info" || state.on)) setPanel(pref, false); else setPanel(null, false);
@@ -364,6 +388,7 @@
       if (lb.hidden || !lb.classList.contains("show")) return;
       lb.classList.remove("show");
       document.documentElement.classList.remove("lb-open");
+      $$("body > :not(.lb)").forEach((x) => { x.inert = false; });
       const t = tiles.get(photos[cur].id);
       setTimeout(() => { lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
       if (!fromPop && pushed) { pushed = false; history.back(); }
@@ -411,11 +436,15 @@
       return new Promise((resolve) => {
         ask.hidden = false;
         askForm.elements.n.value = "";
+        const save = $('button[type="submit"]', askForm);
+        save.disabled = true;
+        askForm.elements.n.oninput = () => { save.disabled = !askForm.elements.n.value.trim(); };
         setTimeout(() => askForm.elements.n.focus(), 50);
         const done = (name) => {
           ask.hidden = true;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
           if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); } else store.set("fa_anon", "1");
+          paintMe();
           resolve();
         };
         askForm.onsubmit = (e) => { e.preventDefault(); done(askForm.elements.n.value.trim() || null); };
@@ -429,6 +458,7 @@
       const was = state.mine.has(k);
       if (viaDouble) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); if (was) return; }
       if (!was && !store.get("fa_name") && !store.get("fa_anon")) await askName();
+      if (!was && !viaDouble) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); }
       was ? state.mine.delete(k) : state.mine.add(k);
       state.likes[k] = Math.max(0, (state.likes[k] || 0) + (was ? -1 : 1));
       paintActions(); paintTile(p); paintHead();
@@ -487,8 +517,25 @@
     el.prev.addEventListener("click", () => go(-1));
     el.next.addEventListener("click", () => go(1));
     el.like.addEventListener("click", () => toggleLike());
+    $(".lb-me", lb).addEventListener("click", (e) => { if (e.target.closest("button")) askName(); });
     el.talk.addEventListener("click", () => setPanel(panelMode === "talk" ? null : "talk"));
     el.info.addEventListener("click", () => setPanel(panelMode === "info" ? null : "info"));
+    // iPhone/iPad: een download belandt in Bestanden; via het deelmenu kan het naar Foto's ("Bewaar afbeelding")
+    const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    el.dl.addEventListener("click", async (e) => {
+      if (!iOS || !navigator.canShare) return;
+      e.preventDefault();
+      const url = el.dl.href, name = el.dl.getAttribute("download");
+      try {
+        const blob = await (await fetch(url)).blob();
+        const file = new File([blob], name, { type: "image/jpeg" });
+        if (!navigator.canShare({ files: [file] })) throw new Error("kan niet delen");
+        await navigator.share({ files: [file] });
+      } catch (err) {
+        if (err && err.name === "AbortError") return; // zelf geannuleerd
+        const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      }
+    });
     el.share.addEventListener("click", async () => {
       const url = A.url + `#${photos[cur].id}`;
       if (navigator.share) { try { await navigator.share({ title: A.title, url }); } catch (e) { /* geannuleerd */ } return; }

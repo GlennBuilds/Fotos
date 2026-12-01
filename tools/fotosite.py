@@ -381,13 +381,12 @@ def write_home(site, base, albums):
     if albums:
         h = albums[0]
         c = h["cover_p"]
-        meta = " · ".join(x for x in [h.get("place"), h["date_label"], f"{len(h['photos'])} foto's"] if x)
+        meta = " · ".join(x for x in [h.get("place"), h["date_label"], f"{len(h['photos'])}\u00a0foto's"] if x)
         body.append(f"""<section class="hero">
   <a class="hero-link" href="album/{h['slug']}/" aria-label="Bekijk album {esc(h['title'])}">
     <img src="img/{h['slug']}/{c['id']}-lg.jpg" alt="" width="{c['w']}" height="{c['h']}" fetchpriority="high">
     <div class="hero-shade"></div>
     <div class="wrap hero-text">
-      <span class="eyebrow">Nieuw album</span>
       <h1>{esc(h['title'])}</h1>
       <p class="hero-meta">{esc(meta)}</p>
       <span class="glass-btn">Bekijk album {ICON['chevr']}</span>
@@ -397,6 +396,9 @@ def write_home(site, base, albums):
     cats = sorted({a.get("category", "") for a in albums if a.get("category")})
     years = sorted({a["first"].year for a in albums}, reverse=True)
     chips = "".join(f'<button class="chip" type="button" data-cat="{esc(c)}" aria-pressed="false">{esc(c)}</button>' for c in cats)
+    # filter pas tonen als er iets te kiezen is
+    segmented = (f'<div class="segmented" role="group" aria-label="Filter op soort">'
+                 f'<button class="chip" type="button" data-cat="" aria-pressed="true">Alles</button>{chips}</div>') if len(cats) > 1 else ""
     yearnav = ""
     if len(years) > 1:
         yearnav = '<nav class="years" aria-label="Spring naar jaar">' + "".join(
@@ -410,10 +412,8 @@ def write_home(site, base, albums):
     {yearnav}
   </div>
   <div class="toolbar">
-    <div class="segmented" role="group" aria-label="Filter op soort">
-      <button class="chip" type="button" data-cat="" aria-pressed="true">Alles</button>{chips}
-    </div>
-    <label class="search">{ICON['search']}<input id="search" type="search" placeholder="Zoeken" autocomplete="off"></label>
+    {segmented}
+    <label class="search">{ICON['search']}<input id="search" type="search" placeholder="Zoek album, plek of soort" aria-label="Zoek album, plek of soort" autocomplete="off"></label>
   </div>""")
     for y in years:
         ys = [a for a in albums if a["first"].year == y]
@@ -422,12 +422,20 @@ def write_home(site, base, albums):
     <h2 class="year-h"><span>{y}</span><small>{len(ys)} album{'s' if len(ys) != 1 else ''}</small></h2>
     <div class="cards">{cards}</div>
   </section>""")
-    body.append('  <p id="empty" class="empty" hidden>Geen albums gevonden.</p>\n</main>')
+    body.append('  <div id="empty" class="empty" hidden><p>Geen albums gevonden.</p><button class="btn" type="button" id="clear">Wis zoekopdracht</button></div>\n</main>')
     body.append(footer(site))
     og = f"{base}img/{albums[0]['slug']}/og.jpg" if albums else ""
     out = page(site, title=site["title"], description=site.get("tagline", ""), og_image=og, url=base, root=root,
                body_class="page-home", body="\n".join(body), data_json="{}")
     (OUT / "index.html").write_text(out, "utf-8")
+
+
+def tile_alt(p):
+    sp = p.get("sp")
+    if not sp:
+        return f"Foto {p['id']}"
+    name = sp.get("nl") or sp["sci"]
+    return f"Foto {p['id']}: {name[:1].upper() + name[1:]}"
 
 
 def write_album(site, base, a, newer, older):
@@ -449,7 +457,7 @@ def write_album(site, base, a, newer, older):
             ar = p["sw"] / p["sh"]
             tiles.append(
                 f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}">'
-                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="Foto {p["id"]}" loading="lazy" decoding="async" '
+                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p))}" loading="lazy" decoding="async" '
                 f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
         head = ""
         if multi and d != "?":
@@ -465,7 +473,7 @@ def write_album(site, base, a, newer, older):
                 f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
-    sub = " · ".join(x for x in [a.get("place"), a["date_label"], f"{len(photos)} foto's", f"{nsp} soorten" if nsp else ""] if x)
+    sub = " · ".join(x for x in [a.get("place"), a["date_label"], f"{len(photos)}\u00a0foto's", f"{nsp}\u00a0soorten" if nsp else ""] if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     body = f"""{header(site, root, back=True, title=a["title"])}
 <main class="wrap album">
