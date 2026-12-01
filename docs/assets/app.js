@@ -100,10 +100,6 @@
     const d = Math.round(h / 24); if (d < 7) return d === 1 ? "gisteren" : `${d} dagen geleden`;
     return new Date(ts).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
   }
-  function avatarColor(name) {
-    let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return `hsl(${h} 55% 72%)`;
-  }
 
   /* ------------------------------------------------------------ home */
   function initHome() {
@@ -258,6 +254,9 @@
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
       const on = document.documentElement.classList.contains("show-counts");
       s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span><span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` +
+        `<span class="key key-bos"><i aria-hidden="true"></i>natuurgebied</span>` +
+        (photos.some((p) => p.sp) ? `<span class="key key-soort"><i aria-hidden="true"></i>soort</span>` : "") +
+        (state.mine.size ? `<span class="key-me"><i aria-hidden="true">${I.heart}</i>jouw like</span>` : "") +
         `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`;
       s.hidden = !(l || c);
     }
@@ -350,7 +349,7 @@
           (p.sp.nl ? `<i>${escHtml(sci)}</i>` : "") +
           `<span>${kind} · ${how}` +
           (p.sp.via ? (photos.some((x) => x.id === p.sp.via) ? ` (via <a class="via" href="#${escHtml(p.sp.via)}">een andere foto van deze vondst</a>)` : " (via een andere foto van deze vondst)") : "") + `</span>` +
-          (p.sp.url ? `<a href="${escHtml(p.sp.url)}" target="_blank" rel="noopener">Over deze soort op waarneming.nl ›</a>` : "");
+          (p.sp.url ? `<a href="${escHtml(p.sp.url)}" target="_blank" rel="noopener">Over deze soort op waarneming.nl</a>` : "");
       }
       el.prev.disabled = cur === 0; el.next.disabled = cur === photos.length - 1;
       const large = src(p, "lg");
@@ -423,7 +422,7 @@
       } catch (e) { if (seq === loadSeq) el.note.textContent = e.message; }
     }
     function renderComments(list) {
-      el.list.innerHTML = list.map((c) => `<li><span class="avatar" style="background:${avatarColor(c.name)}">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
+      el.list.innerHTML = list.map((c) => `<li><span class="avatar">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
         <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time></div><p>${escHtml(c.text)}</p></div></li>`).join("");
       el.note.textContent = list.length ? "" : "Nog geen reacties. Wees de eerste!";
     }

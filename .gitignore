@@ -15,3 +15,7 @@ worker/.ntfy-topic
 worker/.vapid-private.json
 worker/.vapid-public
 backups/
+# Ontwerpnotities (impeccable) blijven lokaal
+PRODUCT.md
+DESIGN.md
+.impeccable/

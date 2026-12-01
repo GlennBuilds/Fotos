@@ -238,8 +238,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <title>{esc(full_title)}</title>
 <meta name="description" content="{esc(description)}">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3ece0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{esc(site['title'])} · {esc(site['owner'])}">
 <meta property="og:title" content="{esc(title)}">
@@ -365,12 +364,12 @@ def card(a, root, big=False):
     search = " ".join([a["title"], a.get("place", ""), a.get("category", ""), a["date_label"], a.get("description", "")]
                       + [f"{p['sp'].get('nl', '')} {p['sp']['sci']}" for p in a["photos"] if p.get("sp")])
     search = unicodedata.normalize("NFKD", search.lower()).encode("ascii", "ignore").decode()
-    sub = " · ".join(x for x in [a.get("place"), a["date_label"]] if x)
     return f"""<a class="card" href="{root}album/{a['slug']}/" data-cat="{esc(a.get('category', ''))}" data-search="{esc(search)}">
   <img src="{img}" alt="" loading="lazy" decoding="async" width="{c['sw']}" height="{c['sh']}">
-  <span class="card-shade"></span>
-  <span class="card-count">{len(a['photos'])}</span>
-  <span class="card-text"><h3>{esc(a['title'])}</h3><p>{esc(sub)}</p></span>
+  <h3 class="card-title">{esc(a['title'])}</h3>
+  <span class="card-place">{esc(a.get('place', ''))}</span>
+  <span class="card-date">{esc(a['date_label'])}</span>
+  <span class="card-count">{len(a['photos'])}<small>\u00a0foto's</small></span>
 </a>"""
 
 
@@ -381,15 +380,17 @@ def write_home(site, base, albums):
     if albums:
         h = albums[0]
         c = h["cover_p"]
-        meta = " · ".join(x for x in [h.get("place"), h["date_label"], f"{len(h['photos'])}\u00a0foto's"] if x)
+        meta = "\u00a0· ".join(f"<span>{esc(x)}</span>" for x in [h["date_label"], f"{len(h['photos'])}\u00a0foto's"] if x)  # puntje blijft aan het vorige woord
+        if h.get("place"):
+            meta = f"<i>{esc(h['place'])}</i>\u00a0· {meta}"
         body.append(f"""<section class="hero">
   <a class="hero-link" href="album/{h['slug']}/" aria-label="Bekijk album {esc(h['title'])}">
     <img src="img/{h['slug']}/{c['id']}-lg.jpg" alt="" width="{c['w']}" height="{c['h']}" fetchpriority="high">
     <div class="hero-shade"></div>
     <div class="wrap hero-text">
       <h1>{esc(h['title'])}</h1>
-      <p class="hero-meta">{esc(meta)}</p>
-      <span class="glass-btn">Bekijk album {ICON['chevr']}</span>
+      <p class="hero-meta">{meta}</p>
+      <span class="cta">Bekijk album {ICON['chevr']}</span>
     </div>
   </a>
 </section>""")
@@ -465,26 +466,28 @@ def write_album(site, base, a, newer, older):
             head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{len(ps)} foto\'s</small></h2>'
         sections.append(f'<section class="day">{head}<div class="grid">{"".join(tiles)}</div></section>')
 
-    def nav_card(x, label):
+    def nav_card(x, label, icon):
         if not x:
             return "<span></span>"
         c = x["cover_p"]
-        return (f'<a class="nav-card" href="{root}album/{x["slug"]}/"><img src="{root}img/{x["slug"]}/{c["id"]}-sm.jpg" alt="" loading="lazy">'
-                f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
+        return (f'<a class="nav-card" href="{root}album/{x["slug"]}/" aria-label="{label}: {esc(x["title"])}, {esc(x["date_label"])}">{ICON[icon]}'
+                f'<img src="{root}img/{x["slug"]}/{c["id"]}-sm.jpg" alt="" loading="lazy">'
+                f'<span><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
-    sub = " · ".join(x for x in [a.get("place"), a["date_label"], f"{len(photos)}\u00a0foto's", f"{nsp}\u00a0soorten" if nsp else ""] if x)
+    facts = [("Plek", a.get("place")), ("Datum", a["date_label"]), ("Foto's", str(len(photos))), ("Soorten", str(nsp) if nsp else "")]
+    facts = "".join(f'<div class="f-{k.lower().replace(chr(39), "")}"><dt>{k}</dt><dd>{esc(v)}</dd></div>' for k, v in facts if v)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     body = f"""{header(site, root, back=True, title=a["title"])}
 <main class="wrap album">
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
-    <p class="album-sub">{esc(sub)}</p>
+    <dl class="facts">{facts}</dl>
     {desc}
     <p class="album-stats" hidden></p>
   </header>
   {''.join(sections)}
-  <nav class="album-nav" aria-label="Andere albums">{nav_card(newer, 'Volgend album')}{nav_card(older, 'Vorig album')}</nav>
+  <nav class="album-nav" aria-label="Andere albums">{nav_card(newer, 'Volgend album', 'chev')}{nav_card(older, 'Vorig album', 'chevr')}</nav>
 </main>
 {footer(site)}"""
     data = {
@@ -506,13 +509,13 @@ def write_pwa(site, base):
     save_json(OUT / "manifest.webmanifest", {
         "id": "./", "name": f"{site['title']} · {site['owner']}", "short_name": site["title"], "lang": "nl",
         "start_url": "./", "scope": "./", "display": "standalone",
-        "background_color": "#ffffff", "theme_color": "#ffffff", "icons": icons})
+        "background_color": "#f3ece0", "theme_color": "#f3ece0", "icons": icons})
     d = OUT / "beheer"
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "manifest.webmanifest", {
         "id": "./beheer/", "name": "Fotoalbum beheer", "short_name": site["title"], "lang": "nl",
         "start_url": "../", "scope": "../", "display": "standalone",
-        "background_color": "#f5f5f7", "theme_color": "#f5f5f7",
+        "background_color": "#ebe2d3", "theme_color": "#ebe2d3",
         "icons": [{**i, "src": "../" + i["src"]} for i in icons]})
     body = f"""{header(site, "../", back=True)}
 <main class="wrap owner">
