@@ -252,7 +252,11 @@ html:not(.show-counts) .badges { display: none; }
 .lb-img:not([src]) { visibility: hidden; }
 /* eigen zoomen: ingezoomd sleep je de foto i.p.v. naar de volgende te vegen */
 .lb-img { cursor: zoom-in; }
-.lb.zoomed .lb-track { overflow: hidden; touch-action: none; }
+.lb.zoomed .lb-track, .lb.pinching .lb-track { overflow: hidden; touch-action: none; }
+/* omlaag vegen: achtergrond en knoppen vervagen mee met de foto (--dp = 0..1) */
+.lb.show { background: rgba(28, 23, 18, calc(1 - var(--dp, 0) * .85)); }
+.lb-top, .lb-bar { opacity: calc(1 - var(--dp, 0) * 1.8); }
+.lb-nav:not(:disabled) { opacity: calc(1 - var(--dp, 0) * 1.8); }
 .lb.zoomed .lb-img { cursor: grab; will-change: transform; }
 .lb.zoomed .lb-slide { overflow: visible; }
 .lb-slide { flex: 0 0 100%; width: 100%; min-width: 0; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; scroll-snap-align: start; scroll-snap-stop: always; }

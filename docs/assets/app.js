@@ -383,6 +383,7 @@
 
     function open(i) {
       lastFocus = document.activeElement;
+      dismissReset(false);
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
       lb.hidden = false;
       document.documentElement.classList.add("lb-open");
@@ -602,7 +603,7 @@
     const isZoomed = () => Z.s > 1.01;
     el.track.addEventListener("pointerdown", (e) => {
       const img = e.target.closest(".lb-img");
-      if (!img || img !== imgs[cur] || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (e.pointerType === "touch" || !img || img !== imgs[cur] || (e.pointerType === "mouse" && e.button !== 0)) return;
       zBegin(img);
       Z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (Z.pts.size === 1) { Z.moved = false; }
@@ -650,18 +651,92 @@
       if (Z.s < 1.02) zReset(false);
     }, { passive: false });
 
-    // omlaag vegen = sluiten (opzij vegen doet de schuifbaan zelf)
-    let sx = 0, sy = 0, st = 0, multi = false;
-    const zoomed = () => isZoomed() || (window.visualViewport && window.visualViewport.scale > 1.01);
+    // aanraken (telefoon): knijpen, dubbeltik, slepen als ingezoomd en omlaag vegen om te sluiten.
+    // Via touch-events: die komen ook door terwijl de schuifbaan nog naloopt na het opzij vegen
+    // (pointer-events hield de browser dan vast, waardoor knijpen vaak niet werkte).
+    const fig = $(".lb-fig", lb);
+    const T = { mode: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: false, start: null };
+    const two = (ts) => ({ x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2, d: Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY) || 1 });
+    function settle() { const i = indexAt(); if (i !== cur) show(i); el.track.scrollLeft = cur * step(); }
+    function dismissMove(dy, dx) {
+      const p = Math.min(1, Math.max(0, dy) / 420);
+      fig.style.transition = "none";
+      fig.style.transform = `translate(${dx * 0.35}px, ${Math.max(0, dy)}px) scale(${1 - p * 0.22})`;
+      lb.style.setProperty("--dp", p.toFixed(3));
+    }
+    function dismissReset(anim) {
+      fig.style.transition = anim ? "transform .32s cubic-bezier(.2, .8, .2, 1)" : "none";
+      fig.style.transform = "";
+      lb.style.removeProperty("--dp");
+    }
+    function dismissOut() {
+      fig.style.transition = "transform .26s cubic-bezier(.4, 0, .8, .6)";
+      fig.style.transform = `translateY(${Math.round(innerHeight * 0.55)}px) scale(.72)`;
+      lb.style.setProperty("--dp", "1");
+      close();
+      setTimeout(() => dismissReset(false), 300);
+    }
     el.stage.addEventListener("touchstart", (e) => {
-      multi = e.touches.length > 1; if (multi) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
+      if (lb.hidden || e.target.closest(".lb-bar, .lb-top, .lb-nav")) return;
+      if (e.touches.length >= 2) {
+        if (!imgs[cur] || !imgs[cur].src) return;
+        if (T.mode === "dismiss") dismissReset(true);
+        lb.classList.add("pinching"); // schuifbaan meteen stil: tweede vinger = zoomen, niet scrollen
+        settle(); zBegin(imgs[cur]);
+        const m = two(e.touches);
+        T.mode = "pinch"; T.start = { d: m.d, s: Z.s }; T.moved = true;
+        return;
+      }
+      const t = e.touches[0];
+      T.x = T.sx = t.clientX; T.y = T.sy = t.clientY; T.t = Date.now(); T.moved = false;
+      T.mode = isZoomed() ? "pan" : "maybe";
+      if (T.mode === "pan") zBegin(imgs[cur]);
+    }, { passive: true });
+    el.stage.addEventListener("touchmove", (e) => {
+      if (!T.mode) return;
+      if (T.mode === "pinch") {
+        if (e.touches.length >= 2) { const m = two(e.touches); zTo(T.start.s * m.d / T.start.d, m.x, m.y, false); }
+        return;
+      }
+      const t = e.touches[0], dx = t.clientX - T.x, dy = t.clientY - T.y;
+      T.x = t.clientX; T.y = t.clientY;
+      if (Math.abs(t.clientX - T.sx) + Math.abs(t.clientY - T.sy) > 8) T.moved = true;
+      if (T.mode === "pan") { Z.x += dx; Z.y += dy; zClamp(); zApply(false); return; }
+      if (T.mode === "maybe" && T.moved) {
+        const ddx = t.clientX - T.sx, ddy = t.clientY - T.sy;
+        T.mode = ddy > 0 && ddy > Math.abs(ddx) * 1.3 ? "dismiss" : "swipe";
+      }
+      if (T.mode === "dismiss") dismissMove(t.clientY - T.sy, t.clientX - T.sx);
     }, { passive: true });
     el.stage.addEventListener("touchend", (e) => {
-      if (multi || zoomed()) return;
-      const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Date.now() - st < 800 && dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5 && e.target.closest(".lb-fig")) close();
-    }, { passive: true });
+      if (!T.mode) return;
+      if (T.mode === "pinch") {
+        if (e.touches.length >= 2) return;
+        lb.classList.remove("pinching");
+        if (Z.s < 1.05) zReset(true);
+        if (e.touches.length === 1 && isZoomed()) { T.mode = "pan"; T.x = e.touches[0].clientX; T.y = e.touches[0].clientY; } else T.mode = null;
+        return;
+      }
+      if (e.touches.length) return;
+      const t = e.changedTouches[0];
+      if (T.mode === "dismiss") {
+        const dy = t.clientY - T.sy, v = dy / Math.max(1, Date.now() - T.t);
+        if (dy > 110 || (v > 0.6 && dy > 40)) dismissOut(); else dismissReset(true);
+      } else if (!T.moved && e.target.closest(".lb-img")) {
+        // dubbeltik: inzoomen op die plek, nog een keer: uitzoomen
+        const now = Date.now();
+        if (now - Z.lastTap < 320 && Math.hypot(t.clientX - Z.tapX, t.clientY - Z.tapY) < 40) {
+          Z.lastTap = 0;
+          if (isZoomed()) zReset(true); else { zBegin(imgs[cur]); zTo(2.5, t.clientX, t.clientY, true); }
+        } else { Z.lastTap = now; Z.tapX = t.clientX; Z.tapY = t.clientY; }
+      }
+      T.mode = null;
+    });
+    el.stage.addEventListener("touchcancel", () => {
+      if (T.mode === "dismiss") dismissReset(true);
+      lb.classList.remove("pinching");
+      T.mode = null;
+    });
 
     document.addEventListener("keydown", (e) => {
       if (lb.hidden) return;
