@@ -514,7 +514,9 @@ def write_pwa(site, base):
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "manifest.webmanifest", {
         "id": "./beheer/", "name": "Fotoalbum beheer", "short_name": site["title"], "lang": "nl",
-        "start_url": "../", "scope": "../", "display": "standalone",
+        # start op de beheerpagina: een nieuw geïnstalleerde app moet eerst kunnen koppelen;
+        # gekoppeld stuurt beheer.js bij het opstarten zelf door naar de albums
+        "start_url": "./", "scope": "../", "display": "standalone",
         "background_color": "#ebe2d3", "theme_color": "#ebe2d3",
         "icons": [{**i, "src": "../" + i["src"]} for i in icons]})
     body = f"""{header(site, "../", back=True)}
