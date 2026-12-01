@@ -248,8 +248,8 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <meta property="og:image:width" content="{OG[0]}">
 <meta property="og:image:height" content="{OG[1]}">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="{root}assets/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="{root}assets/icon-180.png">
+<link rel="icon" href="{root}assets/icon.svg?v={site['_v']}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{root}assets/icon-180.png?v={site['_v']}">
 <link rel="manifest" href="{manifest or (root + 'manifest.webmanifest')}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fotoalbum">
@@ -276,7 +276,7 @@ def header(site, root, back=False, title=""):
 </header>"""
     return f"""<header class="topbar">
   <div class="wrap topbar-in">
-    <a class="brand" href="{root}">{esc(site['title'])}</a>
+    <a class="brand" href="{root}"><img src="{root}assets/icon.svg?v={site['_v']}" alt="" width="28" height="28"><span>{esc(site['title'])}</span></a>
   </div>
 </header>"""
 
@@ -505,7 +505,7 @@ def write_album(site, base, a, newer, older):
 
 def write_pwa(site, base):
     shutil.copy2(SRC / "sw.js", OUT / "sw.js")
-    icons = [{"src": f"assets/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]
+    icons = [{"src": f"assets/icon-{n}.png?v={site['_v']}", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]
     save_json(OUT / "manifest.webmanifest", {
         "id": "./", "name": f"{site['title']} · {site['owner']}", "short_name": site["title"], "lang": "nl",
         "start_url": "./", "scope": "./", "display": "standalone",
