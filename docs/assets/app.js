@@ -129,6 +129,13 @@
       apply();
     }));
     if (q) q.addEventListener("input", apply);
+    // overgang naar een album: alleen de aangeklikte titel krijgt de naam, zodat die naar de albumkop vliegt
+    $$(".card, .hero-link").forEach((link) => link.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const t = $(".card-title, h1", link);
+      if (t) t.style.viewTransitionName = "album-title";
+    }));
+    window.addEventListener("pageshow", () => $$(".card-title, .hero h1").forEach((t) => { t.style.viewTransitionName = ""; }));
     const clear = $("#clear");
     if (clear) clear.addEventListener("click", () => {
       q.value = ""; cat = "";
