@@ -44,6 +44,8 @@
     document.addEventListener("visibilitychange", run);
   }
   checkVersion("app.js");
+  addEventListener("keydown", (e) => { if (e.key === "Tab") document.documentElement.classList.add("kbd"); }, true);
+  addEventListener("pointerdown", () => document.documentElement.classList.remove("kbd"), true);
   try {
     const y = sessionStorage.getItem("fa_y");
     if (y) { sessionStorage.setItem("fa_y", ""); addEventListener("load", () => scrollTo(0, +y)); }
@@ -333,6 +335,7 @@
 
     function show(i, jump = false) {
       cur = Math.max(0, Math.min(photos.length - 1, i));
+      if (Z.img && Z.img !== imgs[cur]) zReset(false);
       if (jump) el.track.scrollLeft = cur * step();
       const p = photos[cur];
       el.count.textContent = `${cur + 1} van ${photos.length}`;
@@ -393,6 +396,7 @@
     }
     function close(fromPop = false) {
       if (lb.hidden || !lb.classList.contains("show")) return;
+      zReset(false);
       lb.classList.remove("show");
       document.documentElement.classList.remove("lb-open");
       $$("body > :not(.lb)").forEach((x) => { x.inert = false; });
@@ -557,12 +561,98 @@
     // breedte verandert (draaien, paneel op desktop): op dezelfde foto blijven
     if ("ResizeObserver" in window) new ResizeObserver(() => {
       const w = el.track.clientWidth;
-      if (!lb.hidden && w && w !== lastW) { lastW = w; el.track.scrollLeft = cur * step(); }
+      if (!lb.hidden && w && w !== lastW) { lastW = w; zReset(false); el.track.scrollLeft = cur * step(); }
     }).observe(el.track);
+
+    /* zoomen zoals in Foto's: knijpen, dubbeltik (in/uit), ingezoomd slepen; de browser-zoom vocht met het vegen */
+    const Z = { s: 1, x: 0, y: 0, img: null, base: null, pts: new Map(), start: null, moved: false, lastTap: 0, tapX: 0, tapY: 0 };
+    function zApply(anim) {
+      if (!Z.img) return;
+      Z.img.style.transition = anim ? "transform .28s cubic-bezier(.2, .8, .2, 1)" : "none";
+      Z.img.style.transform = Z.s > 1.001 ? `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})` : "";
+      lb.classList.toggle("zoomed", Z.s > 1.001);
+    }
+    function zClamp() {
+      // ingezoomd: de foto vult het vlak (geen lege randen); kleiner dan het vlak: gecentreerd
+      // het beeldvak is groter dan de foto zelf (object-fit: contain): reken met de echte foto erbinnen
+      const S = Z.img.parentElement.getBoundingClientRect(), B = Z.base;
+      const aw = +Z.img.getAttribute("width"), ah = +Z.img.getAttribute("height"), k = Math.min(B.width / aw, B.height / ah);
+      const cw = aw * k, ch = ah * k, ox = (B.width - cw) / 2, oy = (B.height - ch) / 2;
+      const fit = (lo, size, rlo, rsize, t) => {
+        const w = rsize * Z.s;
+        return w <= size ? lo + (size - w) / 2 - rlo : Math.min(lo - rlo, Math.max(lo + size - rlo - w, t));
+      };
+      Z.x = fit(S.left, S.width, B.left + Z.s * ox, cw, Z.x);
+      Z.y = fit(S.top, S.height, B.top + Z.s * oy, ch, Z.y);
+    }
+    function zReset(anim) {
+      if (Z.img) { Z.s = 1; Z.x = Z.y = 0; zApply(anim); }
+      Z.img = null; Z.pts.clear(); Z.start = null; lb.classList.remove("zoomed");
+    }
+    function zBegin(img) {
+      if (Z.img !== img) { zReset(false); Z.img = img; img.style.transformOrigin = "0 0"; }
+      if (Z.s <= 1.001) { img.style.transform = ""; Z.base = img.getBoundingClientRect(); }
+    }
+    function zTo(s, mx, my, anim) {
+      s = Math.min(4, Math.max(1, s));
+      const px = (mx - Z.base.left - Z.x) / Z.s, py = (my - Z.base.top - Z.y) / Z.s;
+      Z.s = s; Z.x = mx - Z.base.left - s * px; Z.y = my - Z.base.top - s * py;
+      zClamp(); zApply(anim);
+    }
+    const isZoomed = () => Z.s > 1.01;
+    el.track.addEventListener("pointerdown", (e) => {
+      const img = e.target.closest(".lb-img");
+      if (!img || img !== imgs[cur] || (e.pointerType === "mouse" && e.button !== 0)) return;
+      zBegin(img);
+      Z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (Z.pts.size === 1) { Z.moved = false; }
+      if (Z.pts.size === 2) { const [a, b] = [...Z.pts.values()]; Z.start = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: Z.s }; Z.moved = true; }
+      if (isZoomed() || Z.pts.size === 2) { try { img.setPointerCapture(e.pointerId); } catch (err) { /* */ } }
+    });
+    el.track.addEventListener("pointermove", (e) => {
+      const p = Z.pts.get(e.pointerId);
+      if (!p || !Z.img) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) Z.moved = true;
+      if (Z.pts.size === 2 && Z.start) {
+        const [a, b] = [...Z.pts.values()];
+        zTo(Z.start.s * Math.hypot(a.x - b.x, a.y - b.y) / Z.start.d, (a.x + b.x) / 2, (a.y + b.y) / 2, false);
+      } else if (Z.pts.size === 1 && isZoomed()) {
+        Z.x += dx; Z.y += dy; zClamp(); zApply(false);
+      }
+    });
+    const zEnd = (e) => {
+      if (!Z.pts.delete(e.pointerId)) return;
+      if (Z.pts.size < 2) Z.start = null;
+      if (Z.pts.size || !Z.img) return;
+      if (e.type === "pointerup" && !Z.moved) {
+        // dubbeltik: inzoomen op die plek, nog een keer: uitzoomen
+        const now = Date.now(), near = Math.hypot(e.clientX - Z.tapX, e.clientY - Z.tapY) < 40;
+        if (now - Z.lastTap < 320 && near) {
+          Z.lastTap = 0;
+          if (isZoomed()) zReset(true); else zTo(2.5, e.clientX, e.clientY, true);
+          return;
+        }
+        Z.lastTap = now; Z.tapX = e.clientX; Z.tapY = e.clientY;
+      }
+      if (Z.s < 1.05 && Z.s !== 1) zReset(true);
+    };
+    el.track.addEventListener("pointerup", zEnd);
+    el.track.addEventListener("pointercancel", zEnd);
+    el.track.addEventListener("gesturestart", (e) => e.preventDefault()); // iOS: niet de hele pagina laten zoomen
+    // Mac-trackpad (knijpen = ctrl + scroll)
+    el.track.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey || !imgs[cur] || !imgs[cur].src) return;
+      e.preventDefault();
+      zBegin(imgs[cur]);
+      zTo(Z.s * Math.exp(-e.deltaY / 100), e.clientX, e.clientY, false);
+      if (Z.s < 1.02) zReset(false);
+    }, { passive: false });
 
     // omlaag vegen = sluiten (opzij vegen doet de schuifbaan zelf)
     let sx = 0, sy = 0, st = 0, multi = false;
-    const zoomed = () => window.visualViewport && window.visualViewport.scale > 1.01;
+    const zoomed = () => isZoomed() || (window.visualViewport && window.visualViewport.scale > 1.01);
     el.stage.addEventListener("touchstart", (e) => {
       multi = e.touches.length > 1; if (multi) return;
       sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
@@ -579,7 +669,7 @@
       if (e.target.closest("input, textarea")) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
-      else if (e.key === "Escape") { panelMode && window.innerWidth <= 820 ? setPanel(null) : close(); }
+      else if (e.key === "Escape") { if (isZoomed()) zReset(true); else if (panelMode && window.innerWidth <= 820) setPanel(null); else close(); }
       else if (e.key.toLowerCase() === "l") toggleLike();
     });
     window.addEventListener("popstate", () => {
