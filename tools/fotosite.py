@@ -250,7 +250,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{root}assets/icon.svg?v={site['_v']}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{root}assets/icon-180.png?v={site['_v']}">
-<link rel="manifest" href="{manifest or (root + 'manifest.webmanifest')}">
+<link rel="manifest" href="{manifest or (root + 'manifest.webmanifest')}?v={site['_v']}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fotoalbum">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
