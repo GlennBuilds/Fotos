@@ -566,7 +566,7 @@
     }).observe(el.track);
 
     /* zoomen zoals in Foto's: knijpen, dubbeltik (in/uit), ingezoomd slepen; de browser-zoom vocht met het vegen */
-    const Z = { s: 1, x: 0, y: 0, img: null, base: null, pts: new Map(), start: null, moved: false, lastTap: 0, tapX: 0, tapY: 0 };
+    const Z = { s: 1, x: 0, y: 0, img: null, base: null, pts: new Map(), moved: false, lastTap: 0, tapX: 0, tapY: 0 };
     function zApply(anim) {
       if (!Z.img) return;
       Z.img.style.transition = anim ? "transform .28s cubic-bezier(.2, .8, .2, 1)" : "none";
@@ -588,7 +588,7 @@
     }
     function zReset(anim) {
       if (Z.img) { Z.s = 1; Z.x = Z.y = 0; zApply(anim); }
-      Z.img = null; Z.pts.clear(); Z.start = null; lb.classList.remove("zoomed");
+      Z.img = null; Z.pts.clear(); lb.classList.remove("zoomed");
     }
     function zBegin(img) {
       if (Z.img !== img) { zReset(false); Z.img = img; img.style.transformOrigin = "0 0"; }
@@ -606,9 +606,8 @@
       if (e.pointerType === "touch" || !img || img !== imgs[cur] || (e.pointerType === "mouse" && e.button !== 0)) return;
       zBegin(img);
       Z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (Z.pts.size === 1) { Z.moved = false; }
-      if (Z.pts.size === 2) { const [a, b] = [...Z.pts.values()]; Z.start = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: Z.s }; Z.moved = true; }
-      if (isZoomed() || Z.pts.size === 2) { try { img.setPointerCapture(e.pointerId); } catch (err) { /* */ } }
+      Z.moved = false;
+      if (isZoomed()) { try { img.setPointerCapture(e.pointerId); } catch (err) { /* */ } }
     });
     el.track.addEventListener("pointermove", (e) => {
       const p = Z.pts.get(e.pointerId);
@@ -616,27 +615,22 @@
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       if (Math.abs(dx) + Math.abs(dy) > 3) Z.moved = true;
-      if (Z.pts.size === 2 && Z.start) {
-        const [a, b] = [...Z.pts.values()];
-        zTo(Z.start.s * Math.hypot(a.x - b.x, a.y - b.y) / Z.start.d, (a.x + b.x) / 2, (a.y + b.y) / 2, false);
-      } else if (Z.pts.size === 1 && isZoomed()) {
-        Z.x += dx; Z.y += dy; zClamp(); zApply(false);
-      }
+      if (isZoomed()) { Z.x += dx; Z.y += dy; zClamp(); zApply(false); }
     });
-    const zEnd = (e) => {
-      if (!Z.pts.delete(e.pointerId)) return;
-      if (Z.pts.size < 2) Z.start = null;
-      if (Z.pts.size || !Z.img) return;
-      if (e.type === "pointerup" && !Z.moved) {
-        // dubbeltik: inzoomen op die plek, nog een keer: uitzoomen
-        const now = Date.now(), near = Math.hypot(e.clientX - Z.tapX, e.clientY - Z.tapY) < 40;
-        if (now - Z.lastTap < 320 && near) {
-          Z.lastTap = 0;
-          if (isZoomed()) zReset(true); else zTo(2.5, e.clientX, e.clientY, true);
-          return;
-        }
-        Z.lastTap = now; Z.tapX = e.clientX; Z.tapY = e.clientY;
+    // dubbeltik/dubbelklik: inzoomen op die plek, nog een keer: uitzoomen (true = afgehandeld)
+    function tapAt(x, y) {
+      const now = Date.now();
+      if (now - Z.lastTap < 320 && Math.hypot(x - Z.tapX, y - Z.tapY) < 40) {
+        Z.lastTap = 0;
+        if (isZoomed()) zReset(true); else { zBegin(imgs[cur]); zTo(2.5, x, y, true); }
+        return true;
       }
+      Z.lastTap = now; Z.tapX = x; Z.tapY = y;
+      return false;
+    }
+    const zEnd = (e) => {
+      if (!Z.pts.delete(e.pointerId) || !Z.img) return;
+      if (e.type === "pointerup" && !Z.moved && tapAt(e.clientX, e.clientY)) return;
       if (Z.s < 1.05 && Z.s !== 1) zReset(true);
     };
     el.track.addEventListener("pointerup", zEnd);
@@ -722,14 +716,7 @@
       if (T.mode === "dismiss") {
         const dy = t.clientY - T.sy, v = dy / Math.max(1, Date.now() - T.t);
         if (dy > 110 || (v > 0.6 && dy > 40)) dismissOut(); else dismissReset(true);
-      } else if (!T.moved && e.target.closest(".lb-img")) {
-        // dubbeltik: inzoomen op die plek, nog een keer: uitzoomen
-        const now = Date.now();
-        if (now - Z.lastTap < 320 && Math.hypot(t.clientX - Z.tapX, t.clientY - Z.tapY) < 40) {
-          Z.lastTap = 0;
-          if (isZoomed()) zReset(true); else { zBegin(imgs[cur]); zTo(2.5, t.clientX, t.clientY, true); }
-        } else { Z.lastTap = now; Z.tapX = t.clientX; Z.tapY = t.clientY; }
-      }
+      } else if (!T.moved && e.target.closest(".lb-img")) tapAt(t.clientX, t.clientY);
       T.mode = null;
     });
     el.stage.addEventListener("touchcancel", () => {
