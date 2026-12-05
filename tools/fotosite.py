@@ -18,11 +18,16 @@ import re
 import shutil
 import subprocess
 import sys
+import os
 import unicodedata
+import urllib.error
+import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
+CODE = Path(__file__).resolve().parent.parent
+# Tweede site (bv. de afgeschermde familiesite) met eigen albums/site.json/docs, maar dezelfde code en stijl.
+ROOT = Path(os.environ.get("FOTOSITE_ROOT") or CODE)
+SRC = CODE / "src"
 OUT = ROOT / "docs"
 DATA = ROOT / "data" / "albums"
 DETS = ROOT / "data" / "determinaties"
@@ -140,6 +145,17 @@ def exif_info(im):
 
 
 # ---------------------------------------------------------------- sync
+def shot_key(path):
+    """Opnamemoment tot op de honderdste seconde: koppelt een nabewerkte versie aan het origineel."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            sub = im.getexif().get_ifd(0x8769)
+        return (sub[36867], float("0." + str(sub.get(37521, "0")).strip())) if sub.get(36867) else None
+    except (OSError, ValueError):
+        return None
+
+
 def sync_album(album, force=False):
     from PIL import Image, ImageOps
 
@@ -153,7 +169,11 @@ def sync_album(album, force=False):
     manifest_path = DATA / f"{slug}.json"
     old = {p["id"]: p for p in load_json(manifest_path, {"photos": []})["photos"]}
 
-    files = sorted(p for p in src.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
+    jpgs = lambda d: sorted(p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
+    files = jpgs(src)
+    # "bewerkt": submap met nabewerkte versies (andere bestandsnaam) → die gebruiken i.p.v. het origineel; id blijft van het origineel
+    edits = {shot_key(e): e for e in jpgs(src / album["bewerkt"])} if album.get("bewerkt") else {}
+    edits.pop(None, None)
     photos = []
     for f in files:
         r = rating_of(f)
@@ -161,6 +181,9 @@ def sync_album(album, force=False):
             continue
         m = NUM_RE.search(f.name)
         pid = m.group(1) if m else slugify(f.stem)[:40]
+        if edits and (e := edits.pop(shot_key(f), None)):  # pop: één bewerking hoort bij één origineel
+            print(f"  bewerkt: {f.name} → {e.name}")
+            f = e
         sm_p, lg_p = img_dir / f"{pid}-sm.jpg", img_dir / f"{pid}-lg.jpg"
         mtime = int(f.stat().st_mtime)
         prev = old.get(pid)
@@ -186,7 +209,9 @@ def sync_album(album, force=False):
             "w": lg.width, "h": lg.height, "sw": sm.width, "sh": sm.height, **info,
         })
 
-    photos.sort(key=lambda p: (p.get("taken") or "", int(p["id"]) if p["id"].isdigit() else 0))
+    for e in edits.values():
+        print(f"  LET OP: bewerking zonder origineel, niet gebruikt: {e.name}")
+    photos.sort(key=lambda p: (p.get("taken") or "", int(p["id"]) if p["id"].isdigit() else 0, p["id"]))
     keep = {p["id"] for p in photos}
     for f in img_dir.glob("*.jpg"):
         stem = f.stem.rsplit("-", 1)[0]
@@ -258,7 +283,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 </head>
 <body class="{body_class}">
 {body}
-<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", "")}, ensure_ascii=False)}</script>
+<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen") if k in site}}, ensure_ascii=False)}</script>
 <script type="application/json" id="page-data">{data_json}</script>
 <script src="{root}assets/{script}?v={site['_v']}" defer></script>
 </body>
@@ -333,7 +358,12 @@ def build():
     for f in (SRC / "assets").iterdir():
         if f.is_file():
             shutil.copy2(f, OUT / "assets" / f.name)
+    for f in (ROOT / "assets").glob("*") if ROOT != CODE else []:  # tweede site: eigen logo e.d. over de gedeelde assets
+        shutil.copy2(f, OUT / "assets" / f.name)
     (OUT / ".nojekyll").write_text("")
+    if site.get("noindex"):  # niet in zoekmachines (Cloudflare Pages leest _headers)
+        (OUT / "robots.txt").write_text("User-agent: *\nDisallow: /\n")
+        (OUT / "_headers").write_text("/*\n  X-Robots-Tag: noindex, nofollow\n")
 
     # album pages
     live = set()
@@ -675,9 +705,39 @@ def cmd_sync(args):
             sync_album(a, force=args.force)
 
 
+def access_protected(url):
+    """True als Cloudflare Access de pagina afschermt (bezoeker zonder login wordt naar de inlog gestuurd)."""
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    try:
+        urllib.request.build_opener(NoRedirect).open(url, timeout=15)
+        return False  # gewoon bereikbaar = niet afgeschermd
+    except urllib.error.HTTPError as e:
+        return e.code in (301, 302, 303, 307) and "cloudflareaccess.com" in (e.headers.get("Location") or "")
+    except OSError:
+        return False
+
+
+def publish_cloudflare(site, args):
+    """Tweede site als statische Cloudflare Worker (wrangler.jsonc in ROOT); met Access-controle tenzij 'geheime link'."""
+    guarded = site.get("afscherming") != "geheime link"  # Glenn 04-12: voorlopig iedereen met de link
+    if guarded and not access_protected(site["base_url"]):
+        sys.exit("NIET gepubliceerd: niet afgeschermd door Cloudflare Access: " + site["base_url"])
+    if not (ROOT / "wrangler.jsonc").exists():
+        sys.exit(f"Geen wrangler.jsonc in {ROOT}")  # zonder config gokt wrangler zelf wat het uploadt
+    subprocess.run([str(CODE / "worker/node_modules/.bin/wrangler"), "deploy", "--message", args.message], cwd=ROOT, check=True)
+    if guarded and not access_protected(site["base_url"]):
+        sys.exit("LET OP: na publiceren is de site niet afgeschermd. Direct controleren!")
+    print(f"Gepubliceerd naar Cloudflare ({'afgeschermd' if guarded else 'alleen met de link'}): {site['base_url']}")
+
+
 def cmd_publish(args):
     cmd_sync(argparse.Namespace(slug=None, force=False))
     build()
+    site = load_json(SITE, {})
+    if (ROOT / "wrangler.jsonc").exists():
+        return publish_cloudflare(site, args)
     subprocess.run(["git", "add", "-A"], cwd=ROOT, check=True)
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
         print("Niets nieuws om te publiceren.")

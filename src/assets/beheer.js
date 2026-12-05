@@ -8,6 +8,8 @@
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* */ } },
   };
   const SITE = JSON.parse($("#site-data").textContent);
+  const ACTS = [["like", "liket"], SITE.reacties !== false && ["reactie", "reageert"], SITE.downloads && ["download", "downloadt"]].filter(Boolean);
+  const listNl = (xs, last) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} ${last} ${xs.at(-1)}` : xs[0];
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = (LOCAL ? "/api" : (SITE.api || "")).replace(/\/$/, "");
 
@@ -109,7 +111,7 @@
     }
     if (sub && Notification.permission === "granted") {
       box.innerHTML = `<h2>Meldingen staan aan ✓</h2>
-        <p class="muted">Je krijgt meteen een melding bij elke like en reactie.</p>
+        <p class="muted">Je krijgt meteen een melding bij elke ${listNl(ACTS.map((a) => a[0]), "en")}.</p>
         <p><button class="btn dark" id="test" type="button">Stuur testmelding</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
       $("#test").addEventListener("click", async () => {
         try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Verstuurd ✓" : "Niet aangekomen: " + (d.errors || []).join("; "); }
@@ -118,7 +120,7 @@
       return;
     }
     box.innerHTML = `<h2>Meldingen aanzetten</h2>
-      <p class="muted">Krijg een melding als iemand een foto liket of reageert.</p>
+      <p class="muted">Krijg een melding als iemand een foto ${listNl(ACTS.map((a) => a[1]), "of")}.</p>
       <p><button class="btn dark" id="enable" type="button">Meldingen aanzetten</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
     $("#enable").addEventListener("click", async () => {
       try {
@@ -173,7 +175,7 @@
       if (!days.has(k)) days.set(k, { ts, people: new Map() });
       const day = days.get(k);
       day.ts = Math.max(day.ts, ts);
-      if (!day.people.has(pk)) day.people.set(pk, { who: "", likes: [], comments: [], first: ts, last: ts });
+      if (!day.people.has(pk)) day.people.set(pk, { who: "", likes: [], comments: [], downloads: [], first: ts, last: ts });
       const p = day.people.get(pk);
       p.first = Math.min(p.first, ts); p.last = Math.max(p.last, ts);
       if (!p.who && who) p.who = who;
@@ -181,20 +183,24 @@
     };
     d.likes.forEach((l) => add(l.created, l.pk, l.wie, (p) => p.likes.push(l)));
     d.comments.forEach((c) => add(c.created, c.name.trim() ? `n:${c.name.trim().toLowerCase()}` : `r:${c.id}`, c.name, (p) => p.comments.push(c)));
-    if (!days.size) return `<p class="muted tl-empty">Nog geen likes of reacties.</p>`;
+    (d.downloads || []).forEach((x) => add(x.created, x.pk, x.wie, (p) => p.downloads.push(x)));
+    if (!days.size) return `<p class="muted tl-empty">Nog geen ${listNl(ACTS.map((a) => a[0] + "s"), "of")}.</p>`;
     const MAX = 15;
     return [...days.values()].sort((a, b) => b.ts - a.ts).map((day) => {
       const cards = [...day.people.values()].sort((a, b) => b.last - a.last).map((p) => {
         const likes = p.likes.sort((a, b) => a.created - b.created);
-        const albums = [...new Set([...likes, ...p.comments].map((x) => m.titles[x.album] || x.album))];
-        const sum = [likes.length ? `${plural(likes.length, "foto", "foto's")} leuk` : "", p.comments.length ? plural(p.comments.length, "reactie", "reacties") : "", albums.join(", ")].filter(Boolean).join(" · ");
+        const dls = p.downloads.sort((a, b) => a.created - b.created);
+        const albums = [...new Set([...likes, ...p.comments, ...dls].map((x) => m.titles[x.album] || x.album))];
+        const sum = [likes.length ? `${plural(likes.length, "foto", "foto's")} leuk` : "", p.comments.length ? plural(p.comments.length, "reactie", "reacties") : "",
+          dls.length ? `${plural(dls.length, "download", "downloads")}` : "", albums.join(", ")].filter(Boolean).join(" · ");
         const t1 = timeFmt.format(p.first), t2 = timeFmt.format(p.last);
-        const nieuw = [...likes, ...p.comments].some((x) => isNew(x.created));
+        const nieuw = [...likes, ...p.comments, ...dls].some((x) => isNew(x.created));
         const thumbs = likes.length ? `<div class="tl-thumbs">${likes.map((l, i) => thumb(l.photo, m, i >= MAX ? " hide" : "")).join("")}${likes.length > MAX ? `<button class="tl-more" type="button">+${likes.length - MAX}</button>` : ""}</div>` : "";
         const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)} · ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
+        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>⬇️ Gedownload</p><small>${timeFmt.format(x.created)} · ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
         return `<section class="owner-card tl-card">
           <div class="tl-head"><div>${nieuw ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b></div><span>${t1 === t2 ? t1 : `${t1} – ${t2}`}</span></div>
-          <p class="tl-sum">${esc(sum)}</p>${thumbs}${coms}</section>`;
+          <p class="tl-sum">${esc(sum)}</p>${thumbs}${coms}${dlList}</section>`;
       }).join("");
       return `<h2>${esc(dayLabel(day.ts))}</h2>${cards}`;
     }).join("");
@@ -251,7 +257,7 @@
       const people = new Set(d.likes.map((l) => l.pk)).size;
       box.innerHTML = `<div class="segmented tl-tabs" role="group" aria-label="Weergave">
           ${Object.entries(TABS).map(([k, v]) => `<button class="chip" type="button" data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
-        <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")} · ${plural(d.comments.length, "reactie", "reacties")}</p>
+        <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? ` · ${plural(d.comments.length, "reactie", "reacties")}` : ""}${d.downloads ? ` · ${plural(d.downloads.length, "download", "downloads")}` : ""}</p>
         <div id="tl-body">${bodyHtml(d, m)}</div>`;
       box.querySelectorAll(".tl-tabs .chip").forEach((b) => b.addEventListener("click", () => {
         tab = b.dataset.tab; store.set("fa_beheer_tab", tab);

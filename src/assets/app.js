@@ -10,6 +10,7 @@
   const SITE = JSON.parse($("#site-data").textContent);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = (LOCAL ? "/api" : (SITE.api || "")).replace(/\/$/, "");
+  const COMMENTS = SITE.reacties !== false, DOWNLOADS = !!SITE.downloads; // per site (familiesite: geen reacties, downloads gelogd)
 
   // Nieuwere versie van de site online? Dan meteen verversen. (GitHub bewaart pagina's anders tot 10 minuten.)
   function checkVersion(script) {
@@ -200,7 +201,7 @@
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
           <h2 id="lb-ask-h">Wie ben je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like komt. Dit vragen we op dit toestel maar één keer.</p>
+          <p id="lb-ask-p">Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like${DOWNLOADS ? " of download" : ""} komt. Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
           <div class="row"><button type="button" class="skip">Overslaan</button><button type="submit" disabled>Opslaan</button></div>
         </form>
@@ -212,7 +213,9 @@
       pop: $(".lb-pop", lb), exif: $(".lb-exif", lb), list: $(".lb-comments", lb), note: $(".lb-note", lb),
       form: $(".lb-form", lb), title: $(".lb-panel-head h2", lb), stage: $(".lb-stage", lb),
     };
-    if (!state.on) { el.like.hidden = true; el.talk.hidden = true; el.form.hidden = true; }
+    if (!state.on) el.like.hidden = true;
+    if (!state.on || !COMMENTS) { el.talk.hidden = true; el.form.hidden = true; }
+    if (SITE.delen === false) el.share.hidden = true;
     el.form.elements.name.value = store.get("fa_name") || "";
 
     let cur = -1, pushed = false, lastFocus = null, panelMode = null;
@@ -263,8 +266,8 @@
       const l = Object.values(state.likes).reduce((a, b) => a + b, 0);
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
       const on = document.documentElement.classList.contains("show-counts");
-      s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span><span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` +
-        `<span class="key key-bos"><i aria-hidden="true"></i>natuurgebied</span>` +
+      s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span>` + (COMMENTS ? `<span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` : "") +
+        ($(".f-plek") ? `<span class="key key-bos"><i aria-hidden="true"></i>natuurgebied</span>` : "") +
         (photos.some((p) => p.sp) ? `<span class="key key-soort"><i aria-hidden="true"></i>soort</span>` : "") +
         (state.mine.size ? `<span class="key-me"><i aria-hidden="true">${I.heart}</i>jouw like</span>` : "") +
         `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`;
@@ -533,10 +536,18 @@
     el.info.addEventListener("click", () => setPanel(panelMode === "info" ? null : "info"));
     // iPhone/iPad: een download belandt in Bestanden; via het deelmenu kan het naar Foto's ("Bewaar afbeelding")
     const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const logDownload = (k) => api("/download", { method: "POST", body: { photo: k, client: clientId, name: store.get("fa_name") || "" } }).catch(() => {});
     el.dl.addEventListener("click", async (e) => {
-      if (!iOS || !navigator.canShare) return;
+      const log = state.on && DOWNLOADS, k = key(photos[cur]);
+      const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
+      const share = iOS && navigator.canShare;
+      if (log && !needName) logDownload(k);
+      if (!needName && !share) return; // gewone download via de link
       e.preventDefault();
       const url = el.dl.href, name = el.dl.getAttribute("download");
+      if (needName) { await askName(); logDownload(k); }
+      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); };
+      if (!share) return save();
       try {
         const blob = await (await fetch(url)).blob();
         const file = new File([blob], name, { type: "image/jpeg" });
@@ -544,7 +555,7 @@
         await navigator.share({ files: [file] });
       } catch (err) {
         if (err && err.name === "AbortError") return; // zelf geannuleerd
-        const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+        save();
       }
     });
     el.share.addEventListener("click", async () => {
@@ -768,7 +779,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
-        const n = (d.likes || 0) + (d.comments || 0);
+        const n = (d.likes || 0) + (d.comments || 0) + (d.downloads || 0);
         const dot = $(".dot", a);
         dot.hidden = n === 0;
         dot.textContent = n > 99 ? "99+" : String(n);

@@ -6,6 +6,7 @@
 //   POST   /comments  { photo, name, text, client, website } -> { comment }
 //   GET    /admin/recent        (Authorization: Bearer ADMIN_KEY) -> laatste 100 reacties
 //   DELETE /admin/comments/<id> (Authorization: Bearer ADMIN_KEY) -> verbergt reactie
+//   POST   /download  { photo, client, name } -> { ok }  (alleen als DOWNLOADS = "on"; COMMENTS = "off" zet reacties uit)
 
 import { sendPush, b64u } from "./push.js";
 
@@ -59,14 +60,14 @@ async function photoNames(env) {
   } catch (e) { namesCache = namesCache || {}; }
   return namesCache;
 }
-// Melding per like (direct). Vaste tag per persoon+foto: aan/uit/aan geeft geen stapel meldingen.
-async function likeNotify(env, photo, album, who) {
+// Melding per like/download (direct). Vaste tag per persoon+foto: aan/uit/aan geeft geen stapel meldingen.
+async function likeNotify(env, photo, album, who, kind = "l") {
   const [title, names] = await Promise.all([albumTitle(env, album), photoNames(env)]);
   const id = photo.split("/")[1];
   return notify(env, {
-    title: `❤️ ${who || "Iemand"} vond een foto leuk`,
+    title: kind === "d" ? `⬇️ ${who || "Iemand"} downloadde een foto` : `❤️ ${who || "Iemand"} vond een foto leuk`,
     message: `${names[photo] || `Foto ${id}`} · ${title}`,
-    tag: `l-${photo}-${(who || "").toLowerCase()}`,
+    tag: `${kind}-${photo}-${(who || "").toLowerCase()}`,
     click: photoUrl(env, photo),
   });
 }
@@ -113,6 +114,7 @@ export default {
     const db = env.DB;
 
     try {
+      if (env.COMMENTS === "off" && path === "/comments") return json(403, { error: "Reacties staan uit." });
       if (req.method === "GET" && path === "/stats") {
         const album = q.get("album") || "", client = q.get("client") || "";
         if (!ALBUM_RE.test(album)) return json(400, { error: "Ongeldig album" });
@@ -136,13 +138,21 @@ export default {
         return json(200, { comments: r.results });
       }
 
-      if (req.method === "POST" && (path === "/like" || path === "/comments")) {
+      if (req.method === "POST" && (path === "/like" || path === "/comments" || (path === "/download" && env.DOWNLOADS === "on"))) {
         let b = {};
         try { b = await req.json(); } catch (e) { /* leeg */ }
         const photo = String(b.photo || ""), client = String(b.client || "").slice(0, 64);
         if (!PHOTO_RE.test(photo) || client.length < 8) return json(400, { error: "Ongeldig verzoek" });
         const album = photo.split("/")[0];
         const now = Date.now();
+
+        if (path === "/download") {
+          const name = cleanName(b.name), before = await nameOf(db, client);
+          if (name && name.toLowerCase() !== before.toLowerCase()) await saveName(db, client, name, now);
+          await db.prepare("INSERT INTO downloads (photo, album, client, created) VALUES (?,?,?,?)").bind(photo, album, client, now).run();
+          ctx.waitUntil(likeNotify(env, photo, album, name || before, "d").catch(() => {}));
+          return json(200, { ok: true });
+        }
 
         if (path === "/like") {
           let likeName = cleanName(b.name);
@@ -240,7 +250,9 @@ export default {
               "FROM likes l LEFT JOIN clients c ON c.client=l.client GROUP BY l.photo, pk ORDER BY created DESC LIMIT 5000"),
             db.prepare("SELECT id, photo, album, name, text, created FROM comments WHERE hidden=0 ORDER BY created DESC LIMIT 1000"),
           ]);
-          return json(200, { likes: l.results, comments: c.results });
+          const dl = env.DOWNLOADS === "on" ? (await db.prepare(`SELECT l.photo, l.album, ${PERSON} AS pk, COALESCE(c.name, '') AS wie, l.created ` +
+            "FROM downloads l LEFT JOIN clients c ON c.client=l.client ORDER BY l.created DESC LIMIT 5000").all()).results : undefined;
+          return json(200, { likes: l.results, comments: c.results, downloads: dl });
         }
         if (req.method === "GET" && route === "/activity") {
           const since = Number(q.get("since")) || 0;
@@ -248,7 +260,8 @@ export default {
             db.prepare(`SELECT COUNT(*) AS n FROM (SELECT DISTINCT l.photo, ${PERSON} FROM likes l LEFT JOIN clients c ON c.client=l.client WHERE l.created>?)`).bind(since),
             db.prepare("SELECT COUNT(*) AS n FROM comments WHERE created>? AND hidden=0").bind(since),
           ]);
-          return json(200, { likes: l.results[0].n, comments: c.results[0].n });
+          const dl = env.DOWNLOADS === "on" ? await db.prepare("SELECT COUNT(*) AS n FROM downloads WHERE created>?").bind(since).first("n") : 0;
+          return json(200, { likes: l.results[0].n, comments: c.results[0].n, downloads: dl });
         }
         if (req.method === "GET" && route === "/overview") {
           const [l, c] = await db.batch([

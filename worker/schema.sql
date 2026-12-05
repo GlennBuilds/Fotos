@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS owners (
   created    INTEGER NOT NULL
 );
 
+-- downloads (alleen gebruikt als DOWNLOADS = "on", bv. familiesite)
+CREATE TABLE IF NOT EXISTS downloads (
+  photo   TEXT NOT NULL,
+  album   TEXT NOT NULL,
+  client  TEXT NOT NULL,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS downloads_created ON downloads (created);
+
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY,
   p256dh   TEXT NOT NULL,
