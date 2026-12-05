@@ -277,13 +277,13 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <link rel="apple-touch-icon" href="{root}assets/icon-180.png?v={site['_v']}">
 <link rel="manifest" href="{manifest or (root + 'manifest.webmanifest')}?v={site['_v']}">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Fotoalbum">
+<meta name="apple-mobile-web-app-title" content="{esc(site['title'])}">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="{root}assets/style.css?v={site['_v']}">
 </head>
 <body class="{body_class}">
 {body}
-<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen") if k in site}}, ensure_ascii=False)}</script>
+<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen", "camera", "tellers") if k in site}}, ensure_ascii=False)}</script>
 <script type="application/json" id="page-data">{data_json}</script>
 <script src="{root}assets/{script}?v={site['_v']}" defer></script>
 </body>
@@ -382,8 +382,9 @@ def build():
     write_pwa(site, base)
     save_json(OUT / "albums.json", {x["slug"]: x["title"] for x in albums})  # gebruikt door worker voor meldingen
     save_json(OUT / "versie.json", {"v": site["_v"]})  # pagina's verversen zichzelf als er een nieuwere versie is
-    save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": p["sp"].get("nl") or p["sp"]["sci"]
-                                       for x in albums for p in x["photos"] if p.get("sp")})  # soortnamen in meldingen
+    save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": (p["sp"].get("nl") or p["sp"]["sci"]) if p.get("sp") else f"Foto {i}"
+                                       for x in albums for i, p in enumerate(x["photos"], 1)
+                                       if p.get("sp") or not p["id"].isdigit()})  # soortnamen in meldingen
     write_404(site, base)
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
 
@@ -397,7 +398,7 @@ def card(a, root, big=False):
     return f"""<a class="card" href="{root}album/{a['slug']}/" data-cat="{esc(a.get('category', ''))}" data-search="{esc(search)}">
   <img src="{img}" alt="" loading="lazy" decoding="async" width="{c['sw']}" height="{c['sh']}">
   <h3 class="card-title">{esc(a['title'])}</h3>
-  <span class="card-place">{esc(a.get('place', ''))}</span>
+  {f'<span class="card-place">{esc(a["place"])}</span>' if a.get("place") else ""}
   <span class="card-date">{esc(a['date_label'])}</span>
   <span class="card-count">{len(a['photos'])}<small>\u00a0foto's</small></span>
 </a>"""
@@ -434,7 +435,7 @@ def write_home(site, base, albums):
     if len(years) > 1:
         yearnav = '<nav class="years" aria-label="Spring naar jaar">' + "".join(
             f'<a href="#jaar-{y}">{y}</a>' for y in years) + "</nav>"
-    body.append(f"""<main class="wrap home">
+    body.append("" if len(albums) == 1 else f"""<main class="wrap home">
   <div class="home-head">
     <div>
       <h2 class="large-title">Albums</h2>
@@ -446,14 +447,17 @@ def write_home(site, base, albums):
     {segmented}
     <label class="search">{ICON['search']}<input id="search" type="search" placeholder="Zoek album, plek of soort" aria-label="Zoek album, plek of soort" autocomplete="off"></label>
   </div>""")
-    for y in years:
+    zoek = "Zoek album" + (", plek" if any(a.get("place") for a in albums) else "") + (" of soort" if any(p.get("sp") for a in albums for p in a["photos"]) else "")
+    body[-1] = body[-1].replace("Zoek album, plek of soort", zoek)
+    for y in [] if len(albums) == 1 else years:
         ys = [a for a in albums if a["first"].year == y]
         cards = "\n".join(card(a, root) for a in ys)
         body.append(f"""  <section class="year" id="jaar-{y}">
     <h2 class="year-h"><span>{y}</span><small>{len(ys)} album{'s' if len(ys) != 1 else ''}</small></h2>
     <div class="cards">{cards}</div>
   </section>""")
-    body.append('  <div id="empty" class="empty" hidden><p>Geen albums gevonden.</p><button class="btn" type="button" id="clear">Wis zoekopdracht</button></div>\n</main>')
+    if len(albums) != 1:
+        body.append('  <div id="empty" class="empty" hidden><p>Geen albums gevonden.</p><button class="btn" type="button" id="clear">Wis zoekopdracht</button></div>\n</main>')
     body.append(footer(site))
     og = f"{base}img/{albums[0]['slug']}/og.jpg" if albums else ""
     out = page(site, title=site["title"], description=site.get("tagline", ""), og_image=og, url=base, root=root,
@@ -461,12 +465,12 @@ def write_home(site, base, albums):
     (OUT / "index.html").write_text(out, "utf-8")
 
 
-def tile_alt(p):
+def tile_alt(p, i, n):
     sp = p.get("sp")
     if not sp:
-        return f"Foto {p['id']}"
+        return f"Foto {i} van {n}"
     name = sp.get("nl") or sp["sci"]
-    return f"Foto {p['id']}: {name[:1].upper() + name[1:]}"
+    return f"Foto {i} van {n}: {name[:1].upper() + name[1:]}"
 
 
 def write_album(site, base, a, newer, older):
@@ -488,7 +492,7 @@ def write_album(site, base, a, newer, older):
             ar = p["sw"] / p["sh"]
             tiles.append(
                 f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}">'
-                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p))}" loading="lazy" decoding="async" '
+                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
                 f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
         head = ""
         if multi and d != "?":
@@ -507,22 +511,28 @@ def write_album(site, base, a, newer, older):
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
     facts = [("Plek", a.get("place")), ("Datum", a["date_label"]), ("Foto's", str(len(photos))), ("Soorten", str(nsp) if nsp else "")]
     facts = "".join(f'<div class="f-{k.lower().replace(chr(39), "")}"><dt>{k}</dt><dd>{esc(v)}</dd></div>' for k, v in facts if v)
+    if not a.get("place") and not nsp:
+        facts = ""
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
+    plain = "" if facts else f'<p class="subtitle">{esc(a["date_label"])} · {len(photos)}\u00a0foto\'s</p>'
+    slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
+    nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Volgend album", "chev")}{nav_card(older, "Vorig album", "chevr")}</nav>' if newer or older else ""
     body = f"""{header(site, root, back=True, title=a["title"])}
 <main class="wrap album">
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
-    <dl class="facts">{facts}</dl>
+    {f'<dl class="facts">{facts}</dl>' if facts else plain}
     {desc}
     <p class="album-stats" hidden></p>
   </header>
   {''.join(sections)}
-  <nav class="album-nav" aria-label="Andere albums">{nav_card(newer, 'Volgend album', 'chev')}{nav_card(older, 'Vorig album', 'chevr')}</nav>
+  {slot}
+  {nav}
 </main>
 {footer(site)}"""
     data = {
         "slug": slug, "title": a["title"], "date": a["date_label"], "url": url,
-        "photos": [{k: p[k] for k in ("id", "w", "h", "camera", "lens", "settings", "taken", "sp") if p.get(k)} for p in photos],
+        "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
         "dl": f"{a['first'].isoformat()}_{re.sub(r'[^A-Za-z0-9]+', '', a['title'].title())}",
     }
     descr = " · ".join(x for x in [a.get("place"), a["date_label"], f"{len(photos)} foto's"] if x)
@@ -543,7 +553,7 @@ def write_pwa(site, base):
     d = OUT / "beheer"
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "manifest.webmanifest", {
-        "id": "./beheer/", "name": "Fotoalbum beheer", "short_name": site["title"], "lang": "nl",
+        "id": "./beheer/", "name": f"{site['title']} beheer", "short_name": site["title"], "lang": "nl",
         # start op de beheerpagina: een nieuw geïnstalleerde app moet eerst kunnen koppelen;
         # gekoppeld stuurt beheer.js bij het opstarten zelf door naar de albums
         "start_url": "./", "scope": "../", "display": "standalone",

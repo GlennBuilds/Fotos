@@ -11,6 +11,7 @@
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = (LOCAL ? "/api" : (SITE.api || "")).replace(/\/$/, "");
   const COMMENTS = SITE.reacties !== false, DOWNLOADS = !!SITE.downloads; // per site (familiesite: geen reacties, downloads gelogd)
+  const OWNER = (SITE.owner || "de maker").split(" ")[0];
 
   // Nieuwere versie van de site online? Dan meteen verversen. (GitHub bewaart pagina's anders tot 10 minuten.)
   function checkVersion(script) {
@@ -90,7 +91,7 @@
     t.textContent = msg;
     requestAnimationFrame(() => t.classList.add("show"));
     clearTimeout(toastT);
-    toastT = setTimeout(() => t.classList.remove("show"), 2200);
+    toastT = setTimeout(() => t.classList.remove("show"), 4000);
   }
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
@@ -177,7 +178,7 @@
         <div class="lb-bar">
           <button class="lb-act like" aria-pressed="false" aria-label="Vind ik leuk">${I.heart}<span class="n">0</span></button>
           <button class="lb-act talk" aria-expanded="false" aria-label="Reacties">${I.talk}<span class="n">0</span></button>
-          <a class="lb-act dl" download aria-label="Download">${I.down}<span class="lbl">Download</span></a>
+          <a class="lb-act dl" download aria-label="Bewaar foto">${I.down}<span class="lbl">Bewaar</span></a>
           <button class="lb-act share" aria-label="Deel deze foto">${I.share}<span class="lbl">Delen</span></button>
           <button class="lb-act info" aria-expanded="false" aria-label="Foto-info">${I.info}</button>
         </div>
@@ -200,10 +201,10 @@
       </aside>
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
-          <h2 id="lb-ask-h">Wie ben je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like${DOWNLOADS ? " of download" : ""} komt. Dit vragen we op dit toestel maar één keer.</p>
+          <h2 id="lb-ask-h">Hoe heet je?</h2>
+          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam${COMMENTS ? "; bij een reactie zien anderen hem ook" : ""}. Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Overslaan</button><button type="submit" disabled>Opslaan</button></div>
+          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Opslaan</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -219,6 +220,7 @@
     el.form.elements.name.value = store.get("fa_name") || "";
 
     let cur = -1, pushed = false, lastFocus = null, panelMode = null;
+    const oneDay = new Set(photos.map((p) => (p.taken || "").slice(0, 10))).size === 1;
 
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
     const GAP = 20;
@@ -235,6 +237,7 @@
           if (im.dataset.s === "sm") {
             const big = new Image();
             big.onload = () => { if (im.dataset.s === "lg-wait") { im.src = big.src; im.dataset.s = "lg"; } };
+            if (!d) big.onerror = () => toast("Deze foto laadt niet. Heb je verbinding?");
             big.src = src(p, "lg");
             im.dataset.s = "lg-wait";
           }
@@ -266,11 +269,11 @@
       const l = Object.values(state.likes).reduce((a, b) => a + b, 0);
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
       const on = document.documentElement.classList.contains("show-counts");
-      s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span>` + (COMMENTS ? `<span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` : "") +
+      s.innerHTML = (l ? `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span>` : "") + (COMMENTS && c ? `<span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` : "") +
         ($(".f-plek") ? `<span class="key key-bos"><i aria-hidden="true"></i>natuurgebied</span>` : "") +
         (photos.some((p) => p.sp) ? `<span class="key key-soort"><i aria-hidden="true"></i>soort</span>` : "") +
         (state.mine.size ? `<span class="key-me"><i aria-hidden="true">${I.heart}</i>jouw like</span>` : "") +
-        `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`;
+        (SITE.tellers ? "" : `<button class="switch" type="button" role="checkbox" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`);
       s.hidden = !(l || c);
     }
     function setCounts(on) {
@@ -279,7 +282,7 @@
       const b = $(".album-stats .switch");
       if (b) b.setAttribute("aria-checked", String(on));
     }
-    document.documentElement.classList.toggle("show-counts", store.get("fa_counts") === "1");
+    document.documentElement.classList.toggle("show-counts", !!SITE.tellers || store.get("fa_counts") === "1"); // tellers: aantallen altijd aan
     const statsEl = $(".album-stats");
     if (statsEl) statsEl.addEventListener("click", (e) => {
       if (e.target.closest(".switch")) setCounts(!document.documentElement.classList.contains("show-counts"));
@@ -313,8 +316,9 @@
     function paintMe() {
       const box = $(".lb-me", lb), name = store.get("fa_name");
       box.hidden = !state.on;
-      box.innerHTML = name ? `Je liket als ${escHtml(name)} · <button type="button">Wijzig</button>`
-        : `Je liket zonder naam · <button type="button">Naam invullen</button>`;
+      box.innerHTML = name ? `Je naam: ${escHtml(name)} · <button type="button">Wijzig</button>`
+        : `Nog geen naam · <button type="button">Naam invullen</button>`;
+      el.form.elements.name.hidden = !!name; // naam wijzigen kan via de regel hierboven, niet per ongeluk in het formulier
     }
     function paintActions() {
       const p = photos[cur]; if (!p) return;
@@ -323,6 +327,8 @@
       el.like.setAttribute("aria-pressed", String(state.mine.has(k)));
       $(".n", el.like).textContent = state.likes[k] || 0;
       $(".n", el.talk).textContent = state.comments[k] || 0;
+      el.like.setAttribute("aria-label", `Vind ik leuk, ${state.likes[k] || 0}`);
+      el.talk.setAttribute("aria-label", `Reacties, ${state.comments[k] || 0}`);
     }
 
     async function loadStats() {
@@ -348,7 +354,7 @@
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
         $(".lb-title", lb).innerHTML = p.sp
           ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? " · " + timeTxt : ""}</small>`
-          : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
+          : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
       const spBox = $(".lb-species", lb);
       spBox.hidden = !p.sp;
@@ -375,8 +381,8 @@
         const d = new Date(p.taken);
         ex.push(`<b>${d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, ${d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</b>`);
       }
-      if (p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(p.lens) : ""}</span>`);
-      if (p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
+      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(p.lens) : ""}</span>`);
+      if (SITE.camera !== false && p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
       el.exif.innerHTML = ex.join("");
       paintActions();
       const hash = `#${p.id}`;
@@ -431,7 +437,7 @@
       const p = photos[cur], seq = ++loadSeq;
       el.list.innerHTML = ""; el.note.textContent = "Reacties laden…";
       try {
-        const d = await api(`/comments?photo=${encodeURIComponent(key(p))}`);
+        const d = await api(`/comments?photo=${encodeURIComponent(key(p))}&client=${encodeURIComponent(clientId)}`);
         if (seq !== loadSeq) return;
         renderComments(d.comments || []);
         state.comments[key(p)] = (d.comments || []).length; paintActions(); paintTile(p); paintHead();
@@ -439,26 +445,34 @@
     }
     function renderComments(list) {
       el.list.innerHTML = list.map((c) => `<li><span class="avatar">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
-        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time></div><p>${escHtml(c.text)}</p></div></li>`).join("");
+        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time>${c.mine ? ` <button type="button" class="del" data-id="${c.id}">Verwijder</button>` : ""}</div><p>${escHtml(c.text)}</p></div></li>`).join("");
       el.note.textContent = list.length ? "" : "Nog geen reacties. Wees de eerste!";
     }
 
-    const ask = $(".lb-ask", lb), askForm = $(".lb-ask-card", lb);
+    el.list.addEventListener("click", async (e) => {
+      const b = e.target.closest(".del");
+      if (!b || !confirm("Je reactie verwijderen?")) return;
+      try { await api(`/comments/${b.dataset.id}?client=${encodeURIComponent(clientId)}`, { method: "DELETE" }); await loadComments(); } catch (err) { toast(err.message); }
+    });
+
+    const ask = $(".lb-ask", lb), askForm = $(".lb-ask-card", lb), panel = $(".lb-panel", lb);
     // vraag de browser de opslag (wie je bent) niet op te ruimen
     function keepStorage() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ } }
 
     function askName() {
       return new Promise((resolve) => {
         ask.hidden = false;
-        askForm.elements.n.value = "";
+        el.stage.inert = panel.inert = true;
+        askForm.elements.n.value = store.get("fa_name") || "";
         const save = $('button[type="submit"]', askForm);
-        save.disabled = true;
+        save.disabled = !askForm.elements.n.value;
         askForm.elements.n.oninput = () => { save.disabled = !askForm.elements.n.value.trim(); };
         setTimeout(() => askForm.elements.n.focus(), 50);
         const done = (name) => {
           ask.hidden = true;
+          el.stage.inert = panel.inert = false;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
-          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); } else store.set("fa_anon", "1");
+          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else store.set("fa_anon", "1");
           paintMe();
           resolve();
         };
@@ -542,12 +556,17 @@
       const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
       const share = iOS && navigator.canShare;
       if (log && !needName) logDownload(k);
-      if (!needName && !share) return; // gewone download via de link
+      if (!needName && !share) return toast("Foto wordt bewaard bij je downloads"); // gewone download via de link
       e.preventDefault();
       const url = el.dl.href, name = el.dl.getAttribute("download");
-      if (needName) { await askName(); logDownload(k); }
-      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); };
+      if (needName) {
+        await askName();
+        if (share) return toast("Tik nu nog een keer op de pijl om de foto te bewaren");
+        logDownload(k);
+      }
+      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); toast("Foto wordt bewaard bij je downloads"); };
       if (!share) return save();
+      toast("Foto ophalen… kies daarna ‘Bewaar afbeelding’");
       try {
         const blob = await (await fetch(url)).blob();
         const file = new File([blob], name, { type: "image/jpeg" });

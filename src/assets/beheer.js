@@ -61,7 +61,9 @@
     const headers = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     if (opts.body) headers["Content-Type"] = "application/json";
-    const r = await fetch(API + path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    let r;
+    try { r = await fetch(API + path, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined }); }
+    catch (e) { throw new Error("Geen verbinding. Probeer het zo nog eens."); }
     let d = {};
     try { d = await r.json(); } catch (e) { /* */ }
     if (r.status === 401) { token = null; store.del("fa_owner"); }
@@ -84,7 +86,7 @@
     const sub = await currentSub();
     if (!token) {
       box.innerHTML = `<h2>Koppel dit toestel</h2>
-        <p class="muted">Vul de koppelcode in die je van Claude hebt gekregen.</p>
+        <p class="muted">Deze pagina is alleen voor ${esc((SITE.owner || "de maker").split(" ")[0])}. Vul je koppelcode in.</p>
         <form id="pair" class="pair"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cijfers" aria-label="Koppelcode" required>
         <button class="btn dark" type="submit">Koppelen</button></form><p class="err" id="err" role="status" aria-live="polite"></p>`;
       $("#pair").addEventListener("submit", async (e) => {
@@ -102,7 +104,7 @@
         <p>Op iPhone werken meldingen alleen vanuit het beginscherm:</p>
         <ol class="steps"><li>Tik onderin Safari op <b>Deel</b> <span class="muted">(vierkant met pijl)</span></li>
         <li>Kies <b>Zet op beginscherm</b> en tik op <b>Voeg toe</b></li>
-        <li>Open <b>Fotoalbum</b> vanaf je beginscherm en tik daar op <b>Meldingen aanzetten</b></li></ol>`;
+        <li>Open <b>${esc(SITE.title)}</b> vanaf je beginscherm en tik daar op <b>Meldingen aanzetten</b></li></ol>`;
       return;
     }
     if (!pushOk) {
@@ -125,7 +127,7 @@
     $("#enable").addEventListener("click", async () => {
       try {
         const perm = await Notification.requestPermission();
-        if (perm !== "granted") throw new Error("Meldingen zijn niet toegestaan. Zet ze aan bij Instellingen › Meldingen › Fotoalbum.");
+        if (perm !== "granted") throw new Error("Meldingen zijn niet toegestaan. Zet ze aan bij Instellingen › Meldingen › " + SITE.title + ".");
         const reg = await navigator.serviceWorker.register("../sw.js", { scope: "../" });
         await navigator.serviceWorker.ready;
         const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ub64(SITE.vapid) });
@@ -162,6 +164,8 @@
     const [titles, names] = await Promise.all([get("../albums.json"), get("../fotonamen.json")]);
     return (meta = { titles, names });
   }
+  const nr = (m, album, id) => (/^\d+$/.test(id) ? id : (m.names[`${album}/${id}`] || id).replace(/^Foto /, ""));
+  const byId = (a, b) => a - b || a.localeCompare(b); // nummers op waarde, andere id's op naam
   function thumb(photo, m, cls = "") {
     const [a, id] = photo.split("/");
     const label = m.names[photo] || `Foto ${id}`;
@@ -197,7 +201,7 @@
         const nieuw = [...likes, ...p.comments, ...dls].some((x) => isNew(x.created));
         const thumbs = likes.length ? `<div class="tl-thumbs">${likes.map((l, i) => thumb(l.photo, m, i >= MAX ? " hide" : "")).join("")}${likes.length > MAX ? `<button class="tl-more" type="button">+${likes.length - MAX}</button>` : ""}</div>` : "";
         const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)} · ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
-        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>⬇️ Gedownload</p><small>${timeFmt.format(x.created)} · ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
+        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>Gedownload</p><small>${timeFmt.format(x.created)} · ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
         return `<section class="owner-card tl-card">
           <div class="tl-head"><div>${nieuw ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b></div><span>${t1 === t2 ? t1 : `${t1} – ${t2}`}</span></div>
           <p class="tl-sum">${esc(sum)}</p>${thumbs}${coms}${dlList}</section>`;
@@ -208,14 +212,15 @@
 
   function perPhotoHtml(d, m) {
     const per = {};
-    d.likes.forEach((l) => (per[l.photo] = per[l.photo] || { photo: l.photo, album: l.album, names: [], last: 0 }).names.push(l.wie || ANON));
-    d.likes.forEach((l) => (per[l.photo].last = Math.max(per[l.photo].last, l.created)));
-    const rows = Object.values(per).sort((a, b) => b.names.length - a.names.length || a.photo.split("/")[1] - b.photo.split("/")[1]);
+    const row = (x) => (per[x.photo] = per[x.photo] || { photo: x.photo, album: x.album, names: [], dls: [], last: 0 });
+    d.likes.forEach((l) => { const r = row(l); r.names.push(l.wie || ANON); r.last = Math.max(r.last, l.created); });
+    (d.downloads || []).forEach((x) => { const r = row(x); r.dls.push(x.wie || ANON); r.last = Math.max(r.last, x.created); });
+    const rows = Object.values(per).sort((a, b) => b.names.length - a.names.length || b.dls.length - a.dls.length || byId(a.photo.split("/")[1], b.photo.split("/")[1]));
     if (!rows.length) return `<p class="muted tl-empty">Nog geen likes.</p>`;
     return `<h2>Meeste likes eerst</h2><ul class="per-photo">${rows.map((p) => {
       const id = p.photo.split("/")[1];
-      return `<li>${thumb(p.photo, m, " thumb")}<div><div>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${plural(p.names.length, "like", "likes")}</b><span class="muted"> · ${esc(m.names[p.photo] || `Foto ${id}`)}</span></div>
-        <div class="names">${p.names.map(esc).join(", ")}</div></div></li>`;
+      return `<li>${thumb(p.photo, m, " thumb")}<div><div>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${plural(p.names.length, "like", "likes")}</b><span class="muted">${p.dls.length ? ` · ${plural(p.dls.length, "download", "downloads")}` : ""} · ${esc(m.names[p.photo] || `Foto ${id}`)}</span></div>
+        <div class="names">${p.names.map(esc).join(", ")}${p.dls.length ? `${p.names.length ? "<br>" : ""}Gedownload door ${[...new Set(p.dls)].map(esc).join(", ")}` : ""}</div></div></li>`;
     }).join("")}</ul>`;
   }
 
@@ -224,17 +229,23 @@
     const albums = {};
     d.likes.forEach((l) => {
       const a = (albums[l.album] = albums[l.album] || {});
-      const p = (a[l.pk] = a[l.pk] || { pk: l.pk, who: "", ids: [], last: 0 });
+      const p = (a[l.pk] = a[l.pk] || { pk: l.pk, who: "", ids: [], dls: 0, last: 0 });
       if (!p.who && l.wie) p.who = l.wie;
       p.ids.push(l.photo.split("/")[1]);
       p.last = Math.max(p.last, l.created);
+    });
+    (d.downloads || []).forEach((x) => {
+      const a = (albums[x.album] = albums[x.album] || {});
+      const p = (a[x.pk] = a[x.pk] || { pk: x.pk, who: "", ids: [], dls: 0, last: 0 });
+      if (!p.who && x.wie) p.who = x.wie;
+      p.dls++; p.last = Math.max(p.last, x.created);
     });
     const html = Object.entries(albums).map(([album, people]) => {
       const rows = Object.values(people).sort((a, b) => b.last - a.last);
       const total = rows.reduce((n, p) => n + p.ids.length, 0);
       return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${plural(total, "like", "likes")}</small></h3>
-        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted"> · toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted"> · ${plural(p.ids.length, "like", "likes")} · ${ago(p.last)}</span></div>
-          <div class="fotos">${p.ids.sort((a, b) => a - b).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}">${esc(id)}</a>`).join("")}</div></li>`).join("")}</ul></section>`;
+        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted"> · toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted"> · ${plural(p.ids.length, "like", "likes")}${p.dls ? ` · ${plural(p.dls, "download", "downloads")}` : ""} · ${ago(p.last)}</span></div>
+          <div class="fotos">${p.ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}">${esc(nr(m, album, id))}</a>`).join("")}</div></li>`).join("")}</ul></section>`;
     }).join("");
     return html || `<p class="muted tl-empty">Nog geen likes.</p>`;
   }

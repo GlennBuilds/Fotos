@@ -6,6 +6,7 @@
 //   POST   /comments  { photo, name, text, client, website } -> { comment }
 //   GET    /admin/recent        (Authorization: Bearer ADMIN_KEY) -> laatste 100 reacties
 //   DELETE /admin/comments/<id> (Authorization: Bearer ADMIN_KEY) -> verbergt reactie
+//   DELETE /comments/<id>?client=<id>        -> verbergt je eigen reactie
 //   POST   /download  { photo, client, name } -> { ok }  (alleen als DOWNLOADS = "on"; COMMENTS = "off" zet reacties uit)
 
 import { sendPush, b64u } from "./push.js";
@@ -114,7 +115,12 @@ export default {
     const db = env.DB;
 
     try {
-      if (env.COMMENTS === "off" && path === "/comments") return json(403, { error: "Reacties staan uit." });
+      if (env.COMMENTS === "off" && path.startsWith("/comments")) return json(403, { error: "Reacties staan uit." });
+      const own = path.match(/^\/comments\/(\d+)$/);
+      if (req.method === "DELETE" && own) { // eigen reactie weghalen = verbergen (zelfde toestel)
+        await db.prepare("UPDATE comments SET hidden=1 WHERE id=? AND client=?").bind(Number(own[1]), q.get("client") || "-").run();
+        return json(200, { ok: true });
+      }
       if (req.method === "GET" && path === "/stats") {
         const album = q.get("album") || "", client = q.get("client") || "";
         if (!ALBUM_RE.test(album)) return json(400, { error: "Ongeldig album" });
@@ -133,8 +139,8 @@ export default {
         const photo = q.get("photo") || "";
         if (!PHOTO_RE.test(photo)) return json(400, { error: "Ongeldige foto" });
         const r = await db
-          .prepare("SELECT id, name, text, created FROM comments WHERE photo=? AND hidden=0 ORDER BY created")
-          .bind(photo).all();
+          .prepare("SELECT id, name, text, created, client=? AS mine FROM comments WHERE photo=? AND hidden=0 ORDER BY created")
+          .bind(q.get("client") || "-", photo).all();
         return json(200, { comments: r.results });
       }
 
