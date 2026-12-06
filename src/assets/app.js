@@ -31,17 +31,19 @@
         .then((d) => {
           busy = false;
           if (!d || !d.v || d.v <= me) return;
-          if (document.documentElement.classList.contains("lb-open") || [...document.querySelectorAll("textarea, input")].some((x) => x.value && x.type !== "hidden" && x.name !== "website" && x.name !== "name")) return; // niet midden in iets
+          if (document.documentElement.classList.contains("lb-open") || [...document.querySelectorAll("textarea, input")].some((x) => x.value && x.type !== "hidden" && x.name !== "website" && x.name !== "name")) { setTimeout(run, 30000); return; } // niet midden in iets; straks nog eens kijken
           // Hooguit drie pogingen per versie, met steeds een minuut meer ertussen. Elke poging krijgt een eigen adres:
           // kwam er toch nog een oude pagina terug (GitHub is niet overal tegelijk bijgewerkt), dan blijft die niet hangen.
-          let n = 0, last = 0;
+          // De pogingen tellen per pagina: is de homepage al ververst, dan moet een album dat nog oud in de cache zit zelf ook meteen verversen.
           try {
-            const t = JSON.parse(sessionStorage.getItem("fa_vt") || "{}");
-            if (t.v === d.v) { n = t.n || 0; last = t.t || 0; }
-            const wait = last + n * 60000 - Date.now();
-            if (n >= 3) return;
+            let t = JSON.parse(sessionStorage.getItem("fa_vt") || "{}");
+            if (t.v !== d.v || !t.p) t = { v: d.v, p: {} };
+            const mine = t.p[location.pathname] || { n: 0, t: 0 };
+            const wait = mine.t + mine.n * 60000 - Date.now();
+            if (mine.n >= 3) return;
             if (wait > 0) { setTimeout(run, wait + 1000); return; }
-            sessionStorage.setItem("fa_vt", JSON.stringify({ v: d.v, n: n + 1, t: Date.now() }));
+            t.p[location.pathname] = { n: mine.n + 1, t: Date.now() };
+            sessionStorage.setItem("fa_vt", JSON.stringify(t));
           } catch (e) { return; } // zonder opslag niet herladen: dat kan blijven rondgaan
           try { sessionStorage.setItem("fa_y", String(window.scrollY)); } catch (e) { /* */ }
           const next = new URL(location.href);
