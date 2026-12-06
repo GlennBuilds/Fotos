@@ -47,7 +47,13 @@
   checkVersion("beheer.js");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ub64 = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - (s.length % 4)) % 4); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
-  let token = store.get("fa_owner");
+  let token = store.get("fa_owner"), expired = false;
+  // knop tijdens een verzoek: uit en "Bezig…", zodat dubbel tikken niets doet
+  async function busy(btn, fn) {
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Bezig…";
+    try { await fn(); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+  }
 
   // Beginscherm-app: bij het opstarten naar de albums gaan; beheer open je via de knop.
   const isStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -66,7 +72,7 @@
     catch (e) { throw new Error("Geen verbinding. Probeer het zo nog eens."); }
     let d = {};
     try { d = await r.json(); } catch (e) { /* */ }
-    if (r.status === 401) { token = null; store.del("fa_owner"); }
+    if (r.status === 401) { expired = !!token; token = null; store.del("fa_owner"); }
     if (!r.ok) throw new Error(d.error || "Er ging iets mis.");
     return d;
   }
@@ -84,18 +90,23 @@
   async function renderSetup() {
     const box = $("#setup");
     const sub = await currentSub();
+    box.classList.remove("quiet");
+    $("#refresh").hidden = !token; // vernieuwen heeft pas zin als er een overzicht is
     if (!token) {
       box.innerHTML = `<h2>Koppel dit toestel</h2>
-        <p class="muted">Deze pagina is alleen voor ${esc((SITE.owner || "de maker").split(" ")[0])}. Vul je koppelcode in.</p>
+        <p class="muted">${expired ? "De koppeling van dit toestel is verlopen. Vul een nieuwe koppelcode in." : `Deze pagina is alleen voor ${esc((SITE.owner || "de maker").split(" ")[0])}. Vul je koppelcode in.`}</p>
         <form id="pair" class="pair"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 cijfers" aria-label="Koppelcode" required>
         <button class="btn dark" type="submit">Koppelen</button></form><p class="err" id="err" role="status" aria-live="polite"></p>`;
       $("#pair").addEventListener("submit", async (e) => {
         e.preventDefault();
-        try {
-          const d = await api("/owner/pair", { method: "POST", body: { code: e.target.code.value, label: navigator.userAgent.slice(0, 80) } });
-          token = d.token; store.set("fa_owner", token);
-          render();
-        } catch (err) { $("#err").textContent = err.message; }
+        const form = e.target;
+        busy($("button", form), async () => {
+          try {
+            const d = await api("/owner/pair", { method: "POST", body: { code: form.code.value, label: navigator.userAgent.slice(0, 80) } });
+            token = d.token; expired = false; store.set("fa_owner", token);
+            render();
+          } catch (err) { $("#err").textContent = err.message; }
+        });
       });
       return;
     }
@@ -112,19 +123,26 @@
       return;
     }
     if (sub && Notification.permission === "granted") {
-      box.innerHTML = `<h2>Meldingen staan aan ✓</h2>
+      // alles staat goed: één rustige regel onderaan, het overzicht staat bovenaan
+      box.classList.add("quiet");
+      box.innerHTML = `<details><summary><i class="ok" aria-hidden="true"></i>Meldingen staan aan</summary>
         <p class="muted">Je krijgt meteen een melding bij elke ${listNl(ACTS.map((a) => a[0]), "en")}.</p>
-        <p><button class="btn dark" id="test" type="button">Stuur testmelding</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
-      $("#test").addEventListener("click", async () => {
-        try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Verstuurd ✓" : "Niet aangekomen: " + (d.errors || []).join("; "); }
+        <p class="quiet-actions"><button class="btn dark" id="test" type="button">Stuur testmelding</button><button class="btn quiet" id="unpair" type="button">Ontkoppel dit toestel</button></p>
+        <p class="err" id="err" role="status" aria-live="polite"></p></details>`;
+      $("#test").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+        try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Testmelding verstuurd." : "Niet aangekomen: " + (d.errors || []).join("; "); }
         catch (err) { $("#err").textContent = err.message; }
+      }));
+      $("#unpair").addEventListener("click", () => {
+        if (!confirm("Dit toestel ontkoppelen? Je ziet dan geen overzicht meer tot je opnieuw koppelt met een code.")) return;
+        token = null; store.del("fa_owner"); $("#dash").innerHTML = ""; render();
       });
       return;
     }
     box.innerHTML = `<h2>Meldingen aanzetten</h2>
       <p class="muted">Krijg een melding als iemand een foto ${listNl(ACTS.map((a) => a[1]), "of")}.</p>
       <p><button class="btn dark" id="enable" type="button">Meldingen aanzetten</button></p><p class="err" id="err" role="status" aria-live="polite"></p>`;
-    $("#enable").addEventListener("click", async () => {
+    $("#enable").addEventListener("click", (e) => busy(e.currentTarget, async () => {
       try {
         const perm = await Notification.requestPermission();
         if (perm !== "granted") throw new Error("Meldingen zijn niet toegestaan. Zet ze aan bij Instellingen › Meldingen › " + SITE.title + ".");
@@ -135,7 +153,7 @@
         await api("/owner/test", { method: "POST" });
         render();
       } catch (err) { $("#err").textContent = err.message; }
-    });
+    }));
   }
 
   // ---- overzicht: tijdlijn per dag → per persoon, of per foto
@@ -200,7 +218,7 @@
         const t1 = timeFmt.format(p.first), t2 = timeFmt.format(p.last);
         const nieuw = [...likes, ...p.comments, ...dls].some((x) => isNew(x.created));
         const thumbs = likes.length ? `<div class="tl-thumbs">${likes.map((l, i) => thumb(l.photo, m, i >= MAX ? " hide" : "")).join("")}${likes.length > MAX ? `<button class="tl-more" type="button">+${likes.length - MAX}</button>` : ""}</div>` : "";
-        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)} · ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
+        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)} · ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small><button type="button" class="del" data-hide="${c.id}">Verberg</button></div></li>`).join("")}</ul>` : "";
         const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>Gedownload</p><small>${timeFmt.format(x.created)} · ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
         return `<section class="owner-card tl-card">
           <div class="tl-head"><div>${nieuw ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b></div><span>${t1 === t2 ? t1 : `${t1} – ${t2}`}</span></div>
@@ -245,7 +263,7 @@
       const total = rows.reduce((n, p) => n + p.ids.length, 0);
       return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${plural(total, "like", "likes")}</small></h3>
         <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted"> · toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted"> · ${plural(p.ids.length, "like", "likes")}${p.dls ? ` · ${plural(p.dls, "download", "downloads")}` : ""} · ${ago(p.last)}</span></div>
-          <div class="fotos">${p.ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}">${esc(nr(m, album, id))}</a>`).join("")}</div></li>`).join("")}</ul></section>`;
+          <div class="fotos">${p.ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}"><img src="../img/${esc(album)}/${esc(id)}-sm.jpg" alt="${esc(m.names[`${album}/${id}`] || `Foto ${id}`)}" loading="lazy"><b>${esc(nr(m, album, id))}</b></a>`).join("")}</div></li>`).join("")}</ul></section>`;
     }).join("");
     return html || `<p class="muted tl-empty">Nog geen likes.</p>`;
   }
@@ -275,10 +293,14 @@
         box.querySelectorAll(".tl-tabs .chip").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
         $("#tl-body").innerHTML = bodyHtml(d, m);
       }));
-      box.addEventListener("click", (e) => {
+      box.onclick = async (e) => {
         const more = e.target.closest(".tl-more");
         if (more) more.parentElement.classList.add("open");
-      });
+        const hide = e.target.closest("[data-hide]");
+        if (hide && confirm("Deze reactie verbergen? Niemand ziet hem dan nog op de site.")) {
+          try { await api(`/owner/comments/${hide.dataset.hide}`, { method: "DELETE" }); renderDash(); } catch (err) { alert(err.message); }
+        }
+      };
       store.set("fa_seen", String(Date.now()));
     } catch (err) { box.innerHTML = `<p class="err">${esc(err.message)}</p>`; if (!token) render(); }
   }

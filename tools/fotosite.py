@@ -249,6 +249,7 @@ ICON = {
     "pin": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
     "chev": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg>',
     "chevr": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 16.5 12 9 19.5"/></svg>',
+    "share": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>',
     "mark": '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><path d="M16 3v9M28.4 12l-8.6 2.8M23.6 26.5l-5.3-7.3M8.4 26.5l5.3-7.3M3.6 12l8.6 2.8"/></svg>',
 }
 
@@ -395,7 +396,12 @@ def card(a, root, big=False):
     search = " ".join([a["title"], a.get("place", ""), a.get("category", ""), a["date_label"], a.get("description", "")]
                       + [f"{p['sp'].get('nl', '')} {p['sp']['sci']}" for p in a["photos"] if p.get("sp")])
     search = unicodedata.normalize("NFKD", search.lower()).encode("ascii", "ignore").decode()
-    return f"""<a class="card" href="{root}album/{a['slug']}/" data-cat="{esc(a.get('category', ''))}" data-search="{esc(search)}">
+    # per foto met een soortnaam: [zoektekst, foto-id, naam] zodat zoeken kan zeggen welke foto's het zijn
+    plain = lambda t: unicodedata.normalize("NFKD", t.lower()).encode("ascii", "ignore").decode()
+    sp = [[plain(f"{p['sp'].get('nl', '')} {p['sp']['sci']}"), p["id"], (p["sp"].get("nl") or p["sp"]["sci"]).capitalize() if p["sp"].get("nl") else p["sp"]["sci"]]
+          for p in a["photos"] if p.get("sp")]
+    return f"""<a class="card" href="{root}album/{a['slug']}/" data-cat="{esc(a.get('category', ''))}" data-search="{esc(search)}" data-sp="{esc(json.dumps(sp, ensure_ascii=False))}">
+  <span class="card-hit" hidden></span>
   <img src="{img}" alt="" loading="lazy" decoding="async" width="{c['sw']}" height="{c['sh']}">
   <h3 class="card-title">{esc(a['title'])}</h3>
   {f'<span class="card-place">{esc(a["place"])}</span>' if a.get("place") else ""}
@@ -504,9 +510,9 @@ def write_album(site, base, a, newer, older):
         if not x:
             return "<span></span>"
         c = x["cover_p"]
-        return (f'<a class="nav-card" href="{root}album/{x["slug"]}/" aria-label="{label}: {esc(x["title"])}, {esc(x["date_label"])}">{ICON[icon]}'
+        return (f'<a class="nav-card" href="{root}album/{x["slug"]}/">{ICON[icon]}'
                 f'<img src="{root}img/{x["slug"]}/{c["id"]}-sm.jpg" alt="" loading="lazy">'
-                f'<span><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
+                f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
     facts = [("Plek", a.get("place")), ("Datum", a["date_label"]), ("Foto's", str(len(photos))), ("Soorten", str(nsp) if nsp else "")]
@@ -516,17 +522,25 @@ def write_album(site, base, a, newer, older):
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     plain = "" if facts else f'<p class="subtitle">{esc(a["date_label"])} · {len(photos)}\u00a0foto\'s</p>'
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
-    nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Volgend album", "chev")}{nav_card(older, "Vorig album", "chevr")}</nav>' if newer or older else ""
+    nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Nieuwer album", "chev")}{nav_card(older, "Ouder album", "chevr")}</nav>' if newer or older else ""
+    # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
+    share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
+    alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older else ""
+    end = (f'<section class="album-end"><p>Dat waren alle {len(photos)}\u00a0foto\'s</p>'
+           f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
+    by = "" if site.get("afzender") is False else f'<p class="by">Foto\'s van {esc(site["owner"].split(" ")[0])}</p>'
     body = f"""{header(site, root, back=True, title=a["title"])}
 <main class="wrap album">
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
+    {by}
     {f'<dl class="facts">{facts}</dl>' if facts else plain}
     {desc}
     <p class="album-stats" hidden></p>
   </header>
   {''.join(sections)}
   {slot}
+  {end}
   {nav}
 </main>
 {footer(site)}"""

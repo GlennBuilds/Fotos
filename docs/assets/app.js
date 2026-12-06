@@ -10,6 +10,8 @@
   const SITE = JSON.parse($("#site-data").textContent);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = (LOCAL ? "/api" : (SITE.api || "")).replace(/\/$/, "");
+  const COMMENTS = SITE.reacties !== false, DOWNLOADS = !!SITE.downloads; // per site (familiesite: geen reacties, downloads gelogd)
+  const OWNER = (SITE.owner || "de maker").split(" ")[0];
 
   // Nieuwere versie van de site online? Dan meteen verversen. (GitHub bewaart pagina's anders tot 10 minuten.)
   function checkVersion(script) {
@@ -80,6 +82,7 @@
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
     next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    more: '<svg class="dots" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>',
   };
 
   let toastT;
@@ -89,7 +92,7 @@
     t.textContent = msg;
     requestAnimationFrame(() => t.classList.add("show"));
     clearTimeout(toastT);
-    toastT = setTimeout(() => t.classList.remove("show"), 2200);
+    toastT = setTimeout(() => t.classList.remove("show"), 4000);
   }
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
@@ -115,14 +118,34 @@
     const cards = $$(".card[data-cat]");
     const years = $$(".year");
     let cat = "";
+    const sub = $(".home .subtitle"), subText = sub && sub.textContent;
+    const plural = (k, one, more) => `${k}\u00a0${k === 1 ? one : more}`;
+    cards.forEach((c) => { c.dataset.href = c.getAttribute("href"); try { c._sp = JSON.parse(c.dataset.sp || "[]"); } catch (e) { c._sp = []; } });
+    years.forEach((y) => { const sm = $(".year-h small", y); if (sm) sm.dataset.all = sm.textContent; });
     function apply() {
       const term = norm((q && q.value || "").trim());
       let shown = 0;
       cards.forEach((c) => {
         const ok = (!cat || c.dataset.cat === cat) && (!term || c.dataset.search.includes(term));
         c.hidden = !ok; if (ok) shown++;
+        // gevonden op een soortnaam: zeg welke foto's en open het album bij de eerste
+        const hits = term.length > 1 ? c._sp.filter((x) => x[0].includes(term)) : [];
+        const hit = $(".card-hit", c);
+        if (hit) {
+          hit.hidden = !hits.length;
+          if (hits.length) {
+            const names = [...new Set(hits.map((x) => x[2]))];
+            hit.textContent = `${plural(hits.length, "foto", "foto's")} · ${names.length === 1 ? names[0] : plural(names.length, "soort", "soorten")}`;
+          }
+        }
+        c.setAttribute("href", hits.length ? `${c.dataset.href}#${hits[0][1]}` : c.dataset.href);
       });
-      years.forEach((y) => { y.hidden = !$$(".card:not([hidden])", y).length; });
+      years.forEach((y) => {
+        const k = $$(".card:not([hidden])", y).length, sm = $(".year-h small", y);
+        y.hidden = !k;
+        if (sm) sm.textContent = term || cat ? plural(k, "album", "albums") : sm.dataset.all;
+      });
+      if (sub) sub.textContent = term || cat ? `${plural(shown, "album", "albums")} gevonden` : subText;
       $("#empty").hidden = shown > 0;
     }
     chips.forEach((ch) => ch.addEventListener("click", () => {
@@ -176,9 +199,14 @@
         <div class="lb-bar">
           <button class="lb-act like" aria-pressed="false" aria-label="Vind ik leuk">${I.heart}<span class="n">0</span></button>
           <button class="lb-act talk" aria-expanded="false" aria-label="Reacties">${I.talk}<span class="n">0</span></button>
-          <a class="lb-act dl" download aria-label="Download">${I.down}<span class="lbl">Download</span></a>
+          <a class="lb-act dl" download aria-label="Bewaar foto">${I.down}<span class="lbl">Bewaar</span></a>
           <button class="lb-act share" aria-label="Deel deze foto">${I.share}<span class="lbl">Delen</span></button>
-          <button class="lb-act info" aria-expanded="false" aria-label="Foto-info">${I.info}</button>
+          <button class="lb-act info" aria-expanded="false" aria-label="Over deze foto">${I.info}</button>
+          <button class="lb-act more" aria-expanded="false" aria-haspopup="true" aria-label="Meer">${I.more}</button>
+        </div>
+        <div class="lb-menu" hidden>
+          <button type="button" data-do="share">${I.share}Stuur door</button>
+          <button type="button" data-do="info">${I.info}Over deze foto</button>
         </div>
       </div>
       <aside class="lb-panel" aria-label="Reacties en info">
@@ -199,10 +227,10 @@
       </aside>
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
-          <h2 id="lb-ask-h">Wie ben je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml((SITE.owner || "de maker").split(" ")[0])} van wie de like komt. Dit vragen we op dit toestel maar één keer.</p>
+          <h2 id="lb-ask-h">Hoe heet je?</h2>
+          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam${COMMENTS ? "; bij een reactie zien anderen hem ook" : ""}. Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Overslaan</button><button type="submit" disabled>Opslaan</button></div>
+          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Opslaan</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -211,11 +239,16 @@
       like: $(".like", lb), talk: $(".talk", lb), dl: $(".dl", lb), share: $(".share", lb), info: $(".info", lb),
       pop: $(".lb-pop", lb), exif: $(".lb-exif", lb), list: $(".lb-comments", lb), note: $(".lb-note", lb),
       form: $(".lb-form", lb), title: $(".lb-panel-head h2", lb), stage: $(".lb-stage", lb),
+      more: $(".more", lb), menu: $(".lb-menu", lb),
     };
-    if (!state.on) { el.like.hidden = true; el.talk.hidden = true; el.form.hidden = true; }
+    const narrow = () => window.innerWidth <= 820;
+    if (!state.on) el.like.hidden = true;
+    if (!state.on || !COMMENTS) { el.talk.hidden = true; el.form.hidden = true; }
+    if (SITE.delen === false) { el.share.hidden = true; lb.classList.add("no-share"); } // dan staat info gewoon in de balk
     el.form.elements.name.value = store.get("fa_name") || "";
 
-    let cur = -1, pushed = false, lastFocus = null, panelMode = null;
+    let cur = -1, pushed = false, panelPushed = false, lastFocus = null, panelMode = null;
+    const oneDay = new Set(photos.map((p) => (p.taken || "").slice(0, 10))).size === 1;
 
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
     const GAP = 20;
@@ -232,6 +265,7 @@
           if (im.dataset.s === "sm") {
             const big = new Image();
             big.onload = () => { if (im.dataset.s === "lg-wait") { im.src = big.src; im.dataset.s = "lg"; } };
+            if (!d) big.onerror = () => toast("Deze foto laadt niet. Heb je verbinding?");
             big.src = src(p, "lg");
             im.dataset.s = "lg-wait";
           }
@@ -263,12 +297,17 @@
       const l = Object.values(state.likes).reduce((a, b) => a + b, 0);
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
       const on = document.documentElement.classList.contains("show-counts");
-      s.innerHTML = `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span><span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` +
-        `<span class="key key-bos"><i aria-hidden="true"></i>natuurgebied</span>` +
-        (photos.some((p) => p.sp) ? `<span class="key key-soort"><i aria-hidden="true"></i>soort</span>` : "") +
+      if (state.mine.size) store.set("fa_liked", "1");
+      s.innerHTML = (l ? `<span class="h">${I.heart}${l} ${l === 1 ? "like" : "likes"}</span>` : "") + (COMMENTS && c ? `<span>${I.talk}${c} ${c === 1 ? "reactie" : "reacties"}</span>` : "") +
         (state.mine.size ? `<span class="key-me"><i aria-hidden="true">${I.heart}</i>jouw like</span>` : "") +
-        `<button class="switch" type="button" role="switch" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`;
-      s.hidden = !(l || c);
+        (SITE.tellers || !(l || c) ? "" : `<button class="switch" type="button" role="checkbox" aria-checked="${on}"><i></i>Aantallen bij foto's</button>`) +
+        (state.mine.size ? "" : HINT);
+    }
+    // nog nooit een hartje gegeven op dit toestel: één rustige regel die zegt hoe het werkt (staat er meteen, zodat het raster niet verspringt)
+    const HINT = `<span class="hint">Tik op een foto om hem groot te zien${state.on ? " en een hartje te geven" : ""}.</span>`;
+    {
+      const s = $(".album-stats");
+      if (s && state.on) { s.hidden = false; if (!store.get("fa_liked")) s.innerHTML = HINT; }
     }
     function setCounts(on) {
       document.documentElement.classList.toggle("show-counts", on);
@@ -276,7 +315,7 @@
       const b = $(".album-stats .switch");
       if (b) b.setAttribute("aria-checked", String(on));
     }
-    document.documentElement.classList.toggle("show-counts", store.get("fa_counts") === "1");
+    document.documentElement.classList.toggle("show-counts", !!SITE.tellers || store.get("fa_counts") === "1"); // tellers: aantallen altijd aan
     const statsEl = $(".album-stats");
     if (statsEl) statsEl.addEventListener("click", (e) => {
       if (e.target.closest(".switch")) setCounts(!document.documentElement.classList.contains("show-counts"));
@@ -310,16 +349,20 @@
     function paintMe() {
       const box = $(".lb-me", lb), name = store.get("fa_name");
       box.hidden = !state.on;
-      box.innerHTML = name ? `Je liket als ${escHtml(name)} · <button type="button">Wijzig</button>`
-        : `Je liket zonder naam · <button type="button">Naam invullen</button>`;
+      box.innerHTML = name ? `Je naam: ${escHtml(name)} · <button type="button">Wijzig</button>`
+        : `Nog geen naam · <button type="button">Naam invullen</button>`;
+      el.form.elements.name.hidden = !!name; // naam wijzigen kan via de regel hierboven, niet per ongeluk in het formulier
+      el.form.classList.toggle("named", !!name); // dan staat Plaatsen naast het tekstvak (blijft boven het toetsenbord)
     }
     function paintActions() {
       const p = photos[cur]; if (!p) return;
       const k = key(p);
       paintWho(); paintMe();
       el.like.setAttribute("aria-pressed", String(state.mine.has(k)));
-      $(".n", el.like).textContent = state.likes[k] || 0;
-      $(".n", el.talk).textContent = state.comments[k] || 0;
+      $(".n", el.like).textContent = state.likes[k] || "";
+      $(".n", el.talk).textContent = state.comments[k] || "";
+      el.like.setAttribute("aria-label", `Vind ik leuk, ${state.likes[k] || 0}`);
+      el.talk.setAttribute("aria-label", `Reacties, ${state.comments[k] || 0}`);
     }
 
     async function loadStats() {
@@ -345,7 +388,7 @@
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
         $(".lb-title", lb).innerHTML = p.sp
           ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? " · " + timeTxt : ""}</small>`
-          : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
+          : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
       const spBox = $(".lb-species", lb);
       spBox.hidden = !p.sp;
@@ -372,23 +415,29 @@
         const d = new Date(p.taken);
         ex.push(`<b>${d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, ${d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</b>`);
       }
-      if (p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(p.lens) : ""}</span>`);
-      if (p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
+      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(p.lens) : ""}</span>`);
+      if (SITE.camera !== false && p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
       el.exif.innerHTML = ex.join("");
       paintActions();
       const hash = `#${p.id}`;
       if (location.hash !== hash) { try { history.replaceState(history.state, "", hash); } catch (e) { /* te vaak achter elkaar */ } }
       if (panelMode === "talk") { clearTimeout(show.t); show.t = setTimeout(loadComments, 250); }
+      syncPanel();
+    }
+    // telefoon: het vel is zo hoog als de inhoud (info) en de foto krijgt de rest
+    function syncPanel() {
+      requestAnimationFrame(() => { if (panelMode) lb.style.setProperty("--ph", `${panel.offsetHeight}px`); });
     }
 
-    function open(i) {
+    function open(i, instant = false) {
       lastFocus = document.activeElement;
       dismissReset(false);
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
       lb.hidden = false;
       document.documentElement.classList.add("lb-open");
       $$("body > :not(.lb)").forEach((x) => { x.inert = true; });
-      requestAnimationFrame(() => lb.classList.add("show"));
+      if (instant) { lb.style.transition = "none"; lb.classList.add("show"); requestAnimationFrame(() => { lb.style.transition = ""; }); } // binnenkomst via een fotolink: meteen de foto
+      else requestAnimationFrame(() => lb.classList.add("show"));
       const pref = store.get("fa_panel");
       if (pref && window.innerWidth > 820 && (pref === "info" || state.on)) setPanel(pref, false); else setPanel(null, false);
       lastW = el.track.clientWidth;
@@ -403,16 +452,22 @@
       $$("body > :not(.lb)").forEach((x) => { x.inert = false; });
       const t = tiles.get(photos[cur].id);
       setTimeout(() => { lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
-      if (!fromPop && pushed) { pushed = false; history.back(); }
+      el.menu.hidden = true;
+      if (!fromPop && pushed) { pushed = false; history.go(panelPushed ? -2 : -1); }
       else if (!fromPop) history.replaceState(null, "", location.pathname + location.search);
-      pushed = false;
+      pushed = panelPushed = false;
       if (t) { t.scrollIntoView({ block: "nearest" }); (t || lastFocus).focus({ preventScroll: true }); }
     }
 
-    function setPanel(mode, remember = true) {
+    function setPanel(mode, remember = true, fromPop = false) {
       panelMode = mode;
+      el.menu.hidden = true; el.more.setAttribute("aria-expanded", "false");
+      // telefoon: de terugknop sluit eerst het vel, dan pas de foto
+      if (mode && narrow() && pushed && !panelPushed) { try { history.pushState({ lb: 1, panel: 1 }, "", location.hash); panelPushed = true; } catch (e) { /* */ } }
+      else if (!mode && panelPushed) { panelPushed = false; if (!fromPop) history.back(); }
       lb.classList.toggle("panel-open", !!mode);
       lb.classList.toggle("mode-talk", mode === "talk");
+      lb.classList.toggle("mode-info", mode === "info");
       el.talk.setAttribute("aria-expanded", String(mode === "talk"));
       el.info.setAttribute("aria-expanded", String(mode === "info"));
       const talk = mode === "talk";
@@ -420,6 +475,7 @@
       el.list.hidden = !talk; el.note.hidden = !talk; el.form.hidden = !talk || !state.on;
       if (remember && window.innerWidth > 820) store.set("fa_panel", mode || "");
       if (talk) loadComments();
+      syncPanel();
     }
 
     let loadSeq = 0;
@@ -428,34 +484,44 @@
       const p = photos[cur], seq = ++loadSeq;
       el.list.innerHTML = ""; el.note.textContent = "Reacties laden…";
       try {
-        const d = await api(`/comments?photo=${encodeURIComponent(key(p))}`);
+        const d = await api(`/comments?photo=${encodeURIComponent(key(p))}&client=${encodeURIComponent(clientId)}`);
         if (seq !== loadSeq) return;
         renderComments(d.comments || []);
         state.comments[key(p)] = (d.comments || []).length; paintActions(); paintTile(p); paintHead();
-      } catch (e) { if (seq === loadSeq) el.note.textContent = e.message; }
+      } catch (e) { if (seq === loadSeq) el.note.innerHTML = `${escHtml(e.message)} <button type="button" class="retry">Opnieuw proberen</button>`; }
+      syncPanel();
     }
+    el.note.addEventListener("click", (e) => { if (e.target.closest(".retry")) loadComments(); });
     function renderComments(list) {
       el.list.innerHTML = list.map((c) => `<li><span class="avatar">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
-        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time></div><p>${escHtml(c.text)}</p></div></li>`).join("");
+        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time>${c.mine ? ` <button type="button" class="del" data-id="${c.id}">Verwijder</button>` : ""}</div><p>${escHtml(c.text)}</p></div></li>`).join("");
       el.note.textContent = list.length ? "" : "Nog geen reacties. Wees de eerste!";
     }
 
-    const ask = $(".lb-ask", lb), askForm = $(".lb-ask-card", lb);
+    el.list.addEventListener("click", async (e) => {
+      const b = e.target.closest(".del");
+      if (!b || !confirm("Je reactie verwijderen?")) return;
+      try { await api(`/comments/${b.dataset.id}?client=${encodeURIComponent(clientId)}`, { method: "DELETE" }); await loadComments(); } catch (err) { toast(err.message); }
+    });
+
+    const ask = $(".lb-ask", lb), askForm = $(".lb-ask-card", lb), panel = $(".lb-panel", lb);
     // vraag de browser de opslag (wie je bent) niet op te ruimen
     function keepStorage() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ } }
 
     function askName() {
       return new Promise((resolve) => {
         ask.hidden = false;
-        askForm.elements.n.value = "";
+        el.stage.inert = panel.inert = true;
+        askForm.elements.n.value = store.get("fa_name") || "";
         const save = $('button[type="submit"]', askForm);
-        save.disabled = true;
+        save.disabled = !askForm.elements.n.value;
         askForm.elements.n.oninput = () => { save.disabled = !askForm.elements.n.value.trim(); };
         setTimeout(() => askForm.elements.n.focus(), 50);
         const done = (name) => {
           ask.hidden = true;
+          el.stage.inert = panel.inert = false;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
-          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); } else store.set("fa_anon", "1");
+          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else store.set("fa_anon", "1");
           paintMe();
           resolve();
         };
@@ -531,12 +597,52 @@
     $(".lb-me", lb).addEventListener("click", (e) => { if (e.target.closest("button")) askName(); });
     el.talk.addEventListener("click", () => setPanel(panelMode === "talk" ? null : "talk"));
     el.info.addEventListener("click", () => setPanel(panelMode === "info" ? null : "info"));
+    el.more.addEventListener("click", () => { el.menu.hidden = !el.menu.hidden; el.more.setAttribute("aria-expanded", String(!el.menu.hidden)); });
+    el.menu.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      el.menu.hidden = true; el.more.setAttribute("aria-expanded", "false");
+      if (b.dataset.do === "share") el.share.click(); else setPanel("info");
+    });
+    lb.addEventListener("pointerdown", (e) => { if (!el.menu.hidden && !e.target.closest(".lb-menu, .more")) { el.menu.hidden = true; el.more.setAttribute("aria-expanded", "false"); } }, true);
+    // telefoon: het vel wegslepen aan de kop
+    {
+      const head = $(".lb-panel-head", lb);
+      let y0 = null, dy = 0;
+      head.addEventListener("touchstart", (e) => { if (!narrow() || e.target.closest("button")) return; y0 = e.touches[0].clientY; dy = 0; panel.style.transition = "none"; }, { passive: true });
+      head.addEventListener("touchmove", (e) => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); panel.style.transform = `translateY(${dy}px)`; }, { passive: true });
+      const end = () => { if (y0 === null) return; y0 = null; panel.style.transition = ""; panel.style.transform = ""; if (dy > 60) setPanel(null); };
+      head.addEventListener("touchend", end); head.addEventListener("touchcancel", end);
+    }
+    // toetsenbord op telefoon: het vel blijft erboven staan
+    if (window.visualViewport) {
+      const vv = window.visualViewport;
+      const kb = () => { if (lb.hidden) return; const k = Math.round(window.innerHeight - vv.height - vv.offsetTop); lb.style.setProperty("--kb", `${k > 80 ? k : 0}px`); };
+      vv.addEventListener("resize", kb); vv.addEventListener("scroll", kb);
+    }
+    const shareAlbum = $("#share-album");
+    if (shareAlbum) shareAlbum.addEventListener("click", async () => {
+      if (navigator.share) { try { await navigator.share({ title: A.title, url: A.url }); } catch (e) { /* geannuleerd */ } return; }
+      try { await navigator.clipboard.writeText(A.url); toast("Link gekopieerd"); } catch (e) { prompt("Kopieer de link:", A.url); }
+    });
     // iPhone/iPad: een download belandt in Bestanden; via het deelmenu kan het naar Foto's ("Bewaar afbeelding")
     const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const logDownload = (k) => api("/download", { method: "POST", body: { photo: k, client: clientId, name: store.get("fa_name") || "" } }).catch(() => {});
     el.dl.addEventListener("click", async (e) => {
-      if (!iOS || !navigator.canShare) return;
+      const log = state.on && DOWNLOADS, k = key(photos[cur]);
+      const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
+      const share = iOS && navigator.canShare;
+      if (log && !needName) logDownload(k);
+      if (!needName && !share) return toast("Foto wordt bewaard bij je downloads"); // gewone download via de link
       e.preventDefault();
       const url = el.dl.href, name = el.dl.getAttribute("download");
+      if (needName) {
+        await askName();
+        if (share) return toast("Tik nu nog een keer op de pijl om de foto te bewaren");
+        logDownload(k);
+      }
+      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); toast("Foto wordt bewaard bij je downloads"); };
+      if (!share) return save();
+      toast("Foto ophalen… kies daarna ‘Bewaar afbeelding’");
       try {
         const blob = await (await fetch(url)).blob();
         const file = new File([blob], name, { type: "image/jpeg" });
@@ -544,7 +650,7 @@
         await navigator.share({ files: [file] });
       } catch (err) {
         if (err && err.name === "AbortError") return; // zelf geannuleerd
-        const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+        save();
       }
     });
     el.share.addEventListener("click", async () => {
@@ -716,7 +822,8 @@
       if (T.mode === "dismiss") {
         const dy = t.clientY - T.sy, v = dy / Math.max(1, Date.now() - T.t);
         if (dy > 110 || (v > 0.6 && dy > 40)) dismissOut(); else dismissReset(true);
-      } else if (!T.moved && e.target.closest(".lb-img")) tapAt(t.clientX, t.clientY);
+      } else if (!T.moved && panelMode && narrow()) setPanel(null);
+      else if (!T.moved && e.target.closest(".lb-img")) tapAt(t.clientX, t.clientY);
       T.mode = null;
     });
     el.stage.addEventListener("touchcancel", () => {
@@ -731,10 +838,15 @@
       if (e.target.closest("input, textarea")) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
-      else if (e.key === "Escape") { if (isZoomed()) zReset(true); else if (panelMode && window.innerWidth <= 820) setPanel(null); else close(); }
+      else if (e.key === "Escape") { if (!el.menu.hidden) el.menu.hidden = true; else if (isZoomed()) zReset(true); else if (panelMode && narrow()) setPanel(null); else close(); }
       else if (e.key.toLowerCase() === "l") toggleLike();
     });
     window.addEventListener("popstate", () => {
+      if (panelPushed && !lb.hidden) { // terug met het vel open: alleen het vel dicht
+        panelPushed = false; setPanel(null, true, true);
+        try { history.replaceState(history.state, "", `#${photos[cur].id}`); } catch (e) { /* */ }
+        return;
+      }
       const i = photos.findIndex((p) => `#${p.id}` === location.hash);
       if (i < 0) { pushed = false; close(true); } else if (lb.hidden) { pushed = true; open(i); } else show(i);
     });
@@ -744,7 +856,7 @@
     const start = photos.findIndex((p) => `#${p.id}` === location.hash);
     if (start >= 0) {
       history.replaceState(null, "", location.pathname + location.search);
-      open(start);
+      open(start, true);
     }
   }
 
@@ -768,7 +880,7 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
-        const n = (d.likes || 0) + (d.comments || 0);
+        const n = (d.likes || 0) + (d.comments || 0) + (d.downloads || 0);
         const dot = $(".dot", a);
         dot.hidden = n === 0;
         dot.textContent = n > 99 ? "99+" : String(n);

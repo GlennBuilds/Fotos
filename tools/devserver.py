@@ -87,9 +87,23 @@ class Handler(SimpleHTTPRequestHandler):
             photo = q.get("photo", "")
             if not PHOTO_RE.match(photo):
                 return self.send_json(400, {"error": "Ongeldige foto"})
-            rows = self.db.execute("SELECT id, name, text, created FROM comments WHERE photo=? AND hidden=0 ORDER BY created", (photo,))
-            return self.send_json(200, {"comments": [dict(zip(("id", "name", "text", "created"), r)) for r in rows]})
+            rows = self.db.execute("SELECT id, name, text, created, client=? FROM comments WHERE photo=? AND hidden=0 ORDER BY created", (q.get("client", "-"), photo))
+            return self.send_json(200, {"comments": [dict(zip(("id", "name", "text", "created", "mine"), r)) for r in rows]})
         return self.send_json(404, {"error": "Niet gevonden"})
+
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        own = re.match(r"^/api/comments/(\d+)$", u.path)
+        adm = re.match(r"^/api/(?:owner|admin)/comments/(\d+)$", u.path)
+        if own:  # eigen reactie verbergen (zelfde toestel)
+            self.db.execute("UPDATE comments SET hidden=1 WHERE id=? AND client=?", (int(own.group(1)), q.get("client", "-")))
+        elif adm and self.headers.get("Authorization") == "Bearer dev-token":
+            self.db.execute("UPDATE comments SET hidden=1 WHERE id=?", (int(adm.group(1)),))
+        else:
+            return self.send_json(404, {"error": "Niet gevonden"})
+        self.db.commit()
+        return self.send_json(200, {"ok": True})
 
     def do_POST(self):
         route = urlparse(self.path).path[4:]
