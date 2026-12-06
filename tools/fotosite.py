@@ -515,12 +515,11 @@ def write_album(site, base, a, newer, older):
                 f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
-    facts = [("Plek", a.get("place")), ("Datum", a["date_label"]), ("Foto's", str(len(photos))), ("Soorten", str(nsp) if nsp else "")]
-    facts = "".join(f'<div class="f-{k.lower().replace(chr(39), "")}"><dt>{k}</dt><dd>{esc(v)}</dd></div>' for k, v in facts if v)
-    if not a.get("place") and not nsp:
-        facts = ""
+    # één gewone regel (plek · datum · aantallen), zoals op de omslag van de homepage
+    facts = [f'<i>{esc(a["place"])}</i>' if a.get("place") else "", f'<span>{esc(a["date_label"])}</span>',
+             f"<span>{len(photos)}\u00a0foto's</span>", f"<span>{nsp}\u00a0soort{'en' if nsp != 1 else ''}</span>" if nsp else ""]
+    facts = "\u00a0· ".join(x for x in facts if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
-    plain = "" if facts else f'<p class="subtitle">{esc(a["date_label"])} · {len(photos)}\u00a0foto\'s</p>'
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
     nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Nieuwer album", "chev")}{nav_card(older, "Ouder album", "chevr")}</nav>' if newer or older else ""
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
@@ -534,7 +533,7 @@ def write_album(site, base, a, newer, older):
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
     {by}
-    {f'<dl class="facts">{facts}</dl>' if facts else plain}
+    <p class="facts">{facts}</p>
     {desc}
     <p class="album-stats" hidden></p>
   </header>

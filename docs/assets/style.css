@@ -102,8 +102,7 @@ p { text-wrap: pretty; }
 .hero-meta { margin: 0 0 8px; font-size: 18px; color: rgba(243,236,224,.88); }
 .hero-meta i { color: var(--bos); }
 .hero-meta span, .hero-meta i { white-space: nowrap; }
-.hero-meta i, .card-place, .facts .f-plek dd { font-style: italic; }
-.card-place { color: var(--bos-ink); }
+.hero-meta i, .card-place, .facts i { font-style: italic; }
 .hero .cta { color: var(--dark-ink); padding: 0 18px; margin-top: 4px; background: var(--weg); border-radius: 999px; }
 .cta { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--weg); font: 600 20px/1 var(--cond); letter-spacing: .05em; text-transform: uppercase; }
 .cta svg { width: 18px; height: 18px; stroke-width: 2.6; transition: transform .25s cubic-bezier(.16, 1, .3, 1); }
@@ -141,26 +140,16 @@ p { text-wrap: pretty; }
 .year-h { display: flex; align-items: baseline; gap: 12px; font: 700 34px/1 var(--cond); letter-spacing: .03em; margin: 0 0 4px; }
 .year-h small { font: 400 16px var(--font); color: var(--ink-2); letter-spacing: 0; }
 
-/* albumlijst: sprekende cover met de tekst in de foto (warm verloop houdt het leesbaar) */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 24px; margin-top: 16px; }
-.card {
-  position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; isolation: isolate; border-radius: 18px;
-  background: var(--dark); color: var(--dark-ink); transition: box-shadow .3s, transform .3s cubic-bezier(.16, 1, .3, 1);
-}
-.card:hover { box-shadow: var(--soft); transform: translateY(-3px); }
-.card img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; transition: transform .6s cubic-bezier(.16, 1, .3, 1); }
-.card:hover img { transform: scale(1.03); }
-.card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(28,23,18,.28) 0%, rgba(28,23,18,0) 24%, rgba(28,23,18,0) 42%, rgba(28,23,18,.82) 100%); }
-.card-title {
-  position: absolute; left: 20px; right: 20px; bottom: 56px; margin: 0;
-  font: 700 clamp(36px, 9vw, 46px)/.92 var(--cond); letter-spacing: .02em; text-transform: uppercase; text-wrap: balance;
-  text-shadow: 0 1px 12px rgba(28,23,18,.45);
-}
-.card-place { position: absolute; left: 18px; bottom: 16px; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--bos-ink); background: var(--bos); padding: 3px 12px 4px; border-radius: 999px; }
-.card-date { position: absolute; right: 20px; bottom: 19px; color: rgba(243,236,224,.9); font-size: 16px; white-space: nowrap; text-shadow: 0 1px 8px rgba(28,23,18,.5); }
-.card-count { position: absolute; top: 14px; right: 14px; padding: 5px 12px; border-radius: 999px; background: rgba(28,23,18,.62); font: 600 18px/1 var(--cond); white-space: nowrap; }
-.card-count small { font: 400 14px var(--font); color: rgba(243,236,224,.85); }
-.card-hit { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 6px; border-radius: 999px; background: var(--sheet); color: var(--water); font-size: 15px; font-weight: 500; }
+/* albumlijst: de omslagfoto zoals hij is, met titel en gegevens eronder als bijschrift */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 36px 24px; margin-top: 16px; }
+.card { position: relative; display: block; color: var(--ink-2); font-size: 16px; }
+.card img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--paper-2); }
+.card-title { margin: 12px 0 3px; color: var(--ink); font: 700 clamp(28px, 7vw, 34px)/1 var(--cond); letter-spacing: .02em; text-transform: uppercase; text-wrap: balance; }
+.card:hover .card-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.card-place { color: var(--bos-ink); }
+.card-place::after, .card-date::after { content: "\00a0· "; font-style: normal; color: var(--ink-2); }
+.card-count small { font: inherit; }
+.card-hit { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 6px; border-radius: 4px; background: var(--sheet); color: var(--water); font-size: 15px; font-weight: 500; }
 .empty { text-align: center; color: var(--ink-2); padding: 56px 0; }
 .empty .btn { margin-top: 14px; }
 
@@ -170,13 +159,10 @@ p { text-wrap: pretty; }
 .album { position: relative; padding-top: 30px; padding-bottom: 24px; }
 .album-head { position: relative; margin: 0 0 30px; max-width: 900px; }
 .album-head h1 { font: 700 clamp(48px, 13vw, 104px)/.86 var(--cond); letter-spacing: .01em; text-transform: uppercase; margin: 0 0 18px; overflow-wrap: break-word; hyphens: auto; }
-.album-head .by { margin: -8px 0 18px; font-size: 18px; color: var(--ink-2); }
-.facts { display: flex; flex-wrap: wrap; gap: 14px 34px; margin: 0; }
-.facts div { min-width: 0; }
-.facts .f-plek dd { background: var(--bos); color: var(--bos-ink); padding: 3px 12px 4px; margin-left: -2px; border-radius: 999px; display: inline-block; }
-.facts dt { font: 600 12px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
-.facts dd { margin: 5px 0 0; font: 600 22px/1.1 var(--cond); letter-spacing: .02em; overflow-wrap: break-word; }
-.facts .f-plek dd { font: italic 400 19px/1.2 var(--font); }
+.album-head .by { margin: -8px 0 4px; font-size: 18px; color: var(--ink-2); }
+.facts { margin: 0; font-size: 18px; color: var(--ink-2); text-wrap: pretty; }
+.facts i { color: var(--bos-ink); }
+.facts span { white-space: nowrap; }
 .lead { font-size: 19px; max-width: 62ch; margin: 14px 0; }
 .album-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 0 22px; min-height: 44px; margin: 16px 0 0; color: var(--ink-2); font-size: 16px; }
 .album-stats .hint { flex-basis: 100%; padding: 10px 0; text-wrap: pretty; }
@@ -184,7 +170,7 @@ p { text-wrap: pretty; }
 .album-stats .h svg { color: var(--ink); fill: var(--ink); stroke: none; }
 .key-me i { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--weg); }
 .key-me svg { width: 11px; height: 11px; fill: #fff; stroke: none; }
-@media (max-width: 560px) { .facts { gap: 12px 26px; } .facts .f-plek { flex-basis: 100%; } .album-stats { min-height: 68px; } }
+@media (max-width: 560px) { .album-stats { min-height: 68px; } }
 
 /* legenda-vinkje: aantallen bij foto's */
 .switch { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; border: 0; background: none; padding: 0; color: var(--ink-2); font-size: 16px; cursor: pointer; }
@@ -233,11 +219,11 @@ html:not(.show-counts) .badges { display: none; }
 .nav-card:hover > svg { color: var(--water); }
 .nav-card b { font: 700 24px/1.05 var(--cond); letter-spacing: .02em; text-transform: uppercase; }
 .nav-card em { font-style: normal; font-size: 15px; color: var(--ink-2); }
-.nav-card small { font: 600 12px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 5px; }
+.nav-card small { font-size: 14px; line-height: 1; color: var(--ink-2); margin-bottom: 5px; }
 @media (max-width: 560px) { .album-nav { grid-template-columns: 1fr; } .nav-card:last-child { flex-direction: row; text-align: left; } .nav-card:last-child > svg { order: 3; margin-left: auto; } }
 
 .slot { margin-top: 44px; }
-.footer { margin-top: 44px; padding: 16px 0 calc(34px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); color: var(--ink-2); font: 500 16px/1.3 var(--cond); letter-spacing: .08em; text-transform: uppercase; }
+.footer { margin-top: 44px; padding: 16px 0 calc(34px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); color: var(--ink-2); font-size: 15px; }
 .footer p { margin: 0; }
 .notfound { padding: 120px 0; text-align: center; }
 .notfound h1 { font: 700 44px/1 var(--cond); text-transform: uppercase; }
