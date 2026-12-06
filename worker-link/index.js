@@ -21,12 +21,24 @@ export function find(albums, key) {
   );
 }
 
+// Besloten sites: geheim woord -> adres. Staat niet in de code maar in het
+// Worker-secret PRIVE (JSON, bv. {"woord": "https://.../"}), want de repo is openbaar.
+function prive(env) {
+  try { return JSON.parse((env && env.PRIVE) || "{}"); } catch (e) { return {}; }
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const base = SITES[url.hostname.replace(/^www\./, "")] || SITES[FALLBACK];
-    let key = "";
-    try { key = norm(decodeURIComponent(url.pathname)); } catch (e) {}
+    let base = SITES[url.hostname.replace(/^www\./, "")] || SITES[FALLBACK];
+    let parts = [];
+    try {
+      parts = decodeURIComponent(url.pathname).split("/").map(norm).filter(Boolean);
+    } catch (e) {}
+    let besloten = false;
+    const geheim = prive(env)[parts[0]];
+    if (geheim) { base = geheim; parts = parts.slice(1); besloten = true; }
+    const key = parts.join("-");
     let target = base;
     if (key) {
       try {
@@ -35,9 +47,8 @@ export default {
         if (slug) target = `${base}album/${slug}/`;
       } catch (e) {}
     }
-    return new Response(null, {
-      status: 302,
-      headers: { Location: target, "Cache-Control": "public, max-age=300" },
-    });
+    const headers = { Location: target, "Cache-Control": besloten ? "no-store" : "public, max-age=300" };
+    if (besloten) { headers["X-Robots-Tag"] = "noindex"; headers["Referrer-Policy"] = "no-referrer"; }
+    return new Response(null, { status: 302, headers });
   },
 };
