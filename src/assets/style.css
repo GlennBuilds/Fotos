@@ -307,6 +307,12 @@ html:not(.show-counts) .badges { display: none; }
 .lb-act .n { font-variant-numeric: tabular-nums; min-width: .6em; }
 .lb-act .n:empty { display: none; }
 .lb-act.more { display: none; }
+/* Opslaan: eigen gevulde pil, zodat icoon en woord één knop zijn (veel gebruikt) */
+.lb-act.dl { align-self: center; height: 38px; margin: 0 3px; padding: 0 14px 0 11px; gap: 6px; background: var(--ink); color: var(--sheet); border-radius: 999px; }
+.lb-act.dl svg { width: 19px; height: 19px; stroke-width: 2.2; }
+@media (hover: hover) { .lb-act.dl:hover { background: var(--ink-2); } }
+.lb-act.dl:active { background: var(--ink-2); }
+.lb-bar .lb-act.dl:focus-visible { outline-offset: 2px; }
 .lb-act .dots { stroke-width: 3.2; }
 /* meer-menu (telefoon): doorsturen en info met tekst erbij */
 .lb-menu {
@@ -399,9 +405,10 @@ html:not(.show-counts) .badges { display: none; }
   .lb-prev { left: max(10px, env(safe-area-inset-left)); } .lb-next { right: max(10px, env(safe-area-inset-right)); }
   .lb-nav:disabled { opacity: .3; pointer-events: none; }
   /* actiebalk: hartje, reacties, Bewaar met tekst (veel gebruikt), en een meer-menu voor doorsturen en info */
-  .lb-act { padding: 0 9px; }
-  .lb-act.like { min-width: 54px; }
-  .lb-act.dl { gap: 5px; padding: 0 12px 0 10px; font-size: 16px; }
+  .lb-bar { padding: 0 3px; }
+  .lb-act { padding: 0 8px; }
+  .lb-act.dl { gap: 5px; padding: 0 11px 0 8px; margin: 0 1px; font-size: 16px; }
+  .lb-act.like { min-width: 50px; }
   .lb:not(.no-share) .lb-act.share, .lb:not(.no-share) .lb-act.info { display: none; }
   .lb:not(.no-share) .lb-act.more { display: inline-flex; }
   .lb-prev { left: max(6px, env(safe-area-inset-left)); } .lb-next { right: max(6px, env(safe-area-inset-right)); }
@@ -425,7 +432,8 @@ html:not(.show-counts) .badges { display: none; }
 /* smalle telefoons: tekst bij Bewaar past niet meer naast de pijlen */
 @media (max-width: 345px) { .lb-act.dl .lbl { display: none; } }
 /* heel smalle telefoons: actiebalk compacter zodat de pijlen ernaast passen */
-@media (max-width: 370px) { .lb-act { padding: 0 7px; } .lb-act.dl { padding: 0 9px 0 8px; } .lb-nav { width: 38px; } }
+@media (max-width: 370px) { .lb-act { padding: 0 7px; } .lb-act.dl { padding: 0 10px 0 8px; } .lb-nav { width: 38px; } }
+@media (max-width: 345px) { .lb-act.dl { padding: 0 10px; } }
 
 /* ---------- beheer: werkblad naast de kaart */
 .page-owner { background: var(--paper-2); min-height: 100svh; }

@@ -32,11 +32,19 @@
           busy = false;
           if (!d || !d.v || d.v <= me) return;
           if (document.documentElement.classList.contains("lb-open") || [...document.querySelectorAll("textarea, input")].some((x) => x.value && x.type !== "hidden" && x.name !== "website" && x.name !== "name")) return; // niet midden in iets
-          let tried = "";
-          try { tried = sessionStorage.getItem("fa_v") || ""; sessionStorage.setItem("fa_v", d.v); } catch (e) { /* */ }
-          if (tried === d.v) return; // al één keer geprobeerd: niet blijven herladen
+          // Hooguit drie pogingen per versie, met steeds een minuut meer ertussen. Elke poging krijgt een eigen adres:
+          // kwam er toch nog een oude pagina terug (GitHub is niet overal tegelijk bijgewerkt), dan blijft die niet hangen.
+          let n = 0, last = 0;
+          try {
+            const t = JSON.parse(sessionStorage.getItem("fa_vt") || "{}");
+            if (t.v === d.v) { n = t.n || 0; last = t.t || 0; }
+            const wait = last + n * 60000 - Date.now();
+            if (n >= 3) return;
+            if (wait > 0) { setTimeout(run, wait + 1000); return; }
+            sessionStorage.setItem("fa_vt", JSON.stringify({ v: d.v, n: n + 1, t: Date.now() }));
+          } catch (e) { return; } // zonder opslag niet herladen: dat kan blijven rondgaan
           const next = new URL(location.href);
-          next.searchParams.set("v", d.v);
+          next.searchParams.set("v", `${d.v}.${Date.now().toString(36)}`);
           location.replace(next.href);
         })
         .catch(() => { busy = false; });

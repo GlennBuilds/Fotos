@@ -32,12 +32,20 @@
           busy = false;
           if (!d || !d.v || d.v <= me) return;
           if (document.documentElement.classList.contains("lb-open") || [...document.querySelectorAll("textarea, input")].some((x) => x.value && x.type !== "hidden" && x.name !== "website" && x.name !== "name")) return; // niet midden in iets
-          let tried = "";
-          try { tried = sessionStorage.getItem("fa_v") || ""; sessionStorage.setItem("fa_v", d.v); } catch (e) { /* */ }
-          if (tried === d.v) return; // al één keer geprobeerd: niet blijven herladen
+          // Hooguit drie pogingen per versie, met steeds een minuut meer ertussen. Elke poging krijgt een eigen adres:
+          // kwam er toch nog een oude pagina terug (GitHub is niet overal tegelijk bijgewerkt), dan blijft die niet hangen.
+          let n = 0, last = 0;
+          try {
+            const t = JSON.parse(sessionStorage.getItem("fa_vt") || "{}");
+            if (t.v === d.v) { n = t.n || 0; last = t.t || 0; }
+            const wait = last + n * 60000 - Date.now();
+            if (n >= 3) return;
+            if (wait > 0) { setTimeout(run, wait + 1000); return; }
+            sessionStorage.setItem("fa_vt", JSON.stringify({ v: d.v, n: n + 1, t: Date.now() }));
+          } catch (e) { return; } // zonder opslag niet herladen: dat kan blijven rondgaan
           try { sessionStorage.setItem("fa_y", String(window.scrollY)); } catch (e) { /* */ }
           const next = new URL(location.href);
-          next.searchParams.set("v", d.v);
+          next.searchParams.set("v", `${d.v}.${Date.now().toString(36)}`);
           location.replace(next.href);
         })
         .catch(() => { busy = false; });
@@ -199,7 +207,7 @@
         <div class="lb-bar">
           <button class="lb-act like" aria-pressed="false" aria-label="Vind ik leuk">${I.heart}<span class="n">0</span></button>
           <button class="lb-act talk" aria-expanded="false" aria-label="Reacties">${I.talk}<span class="n">0</span></button>
-          <a class="lb-act dl" download aria-label="Bewaar foto">${I.down}<span class="lbl">Bewaar</span></a>
+          <a class="lb-act dl" download aria-label="Foto opslaan">${I.down}<span class="lbl">Opslaan</span></a>
           <button class="lb-act share" aria-label="Deel deze foto">${I.share}<span class="lbl">Delen</span></button>
           <button class="lb-act info" aria-expanded="false" aria-label="Over deze foto">${I.info}</button>
           <button class="lb-act more" aria-expanded="false" aria-haspopup="true" aria-label="Meer">${I.more}</button>
@@ -632,15 +640,15 @@
       const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
       const share = iOS && navigator.canShare;
       if (log && !needName) logDownload(k);
-      if (!needName && !share) return toast("Foto wordt bewaard bij je downloads"); // gewone download via de link
+      if (!needName && !share) return toast("Foto wordt opgeslagen bij je downloads"); // gewone download via de link
       e.preventDefault();
       const url = el.dl.href, name = el.dl.getAttribute("download");
       if (needName) {
         await askName();
-        if (share) return toast("Tik nu nog een keer op de pijl om de foto te bewaren");
+        if (share) return toast("Tik nu nog een keer op Opslaan");
         logDownload(k);
       }
-      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); toast("Foto wordt bewaard bij je downloads"); };
+      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); toast("Foto wordt opgeslagen bij je downloads"); };
       if (!share) return save();
       toast("Foto ophalen… kies daarna ‘Bewaar afbeelding’");
       try {
