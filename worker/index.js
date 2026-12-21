@@ -82,12 +82,8 @@ const PERSON = "CASE WHEN c.name IS NOT NULL AND trim(c.name) <> '' THEN 'n:' ||
 async function nameOf(db, client) {
   return (await db.prepare("SELECT name FROM clients WHERE client=?").bind(client).first("name")) || "";
 }
-async function personClients(db, client, name) {
-  if (!name) return [client];
-  const r = await db.prepare("SELECT client FROM clients WHERE lower(trim(name)) = lower(trim(?))").bind(name).all();
-  return [...new Set([client, ...r.results.map((x) => x.client)])];
-}
-const inList = (arr) => arr.map(() => "?").join(",");
+// alle toestellen van deze persoon; bind(client, naam)
+const DEVICES = "(client=? OR client IN (SELECT client FROM clients WHERE trim(name) <> '' AND lower(trim(name)) = lower(trim(?))))";
 async function photoCount(db, photo) {
   return db.prepare(`SELECT COUNT(DISTINCT ${PERSON}) AS n FROM likes l LEFT JOIN clients c ON c.client=l.client WHERE l.photo=?`)
     .bind(photo).first("n");
@@ -99,7 +95,8 @@ export default {
     const origin = req.headers.get("Origin") || "";
     const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
     const cors = {
-      "Access-Control-Allow-Origin": allowed.includes(origin) ? origin : allowed[0] || "*",
+      // alleen voor bekende sites; nooit het eigen adres teruggeven, dat van de familiesite is geheim
+      ...(allowed.includes(origin) && { "Access-Control-Allow-Origin": origin }),
       "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Access-Control-Max-Age": "86400",
@@ -175,9 +172,7 @@ export default {
             await saveName(db, client, likeName, now);
           }
           const me = likeName || before;
-          const devices = await personClients(db, client, me);
-          const has = await db.prepare(`SELECT COUNT(*) AS n FROM likes WHERE photo=? AND client IN (${inList(devices)})`)
-            .bind(photo, ...devices).first("n");
+          const has = await db.prepare(`SELECT COUNT(*) AS n FROM likes WHERE photo=? AND ${DEVICES}`).bind(photo, client, me).first("n");
           // 'like' = gewenste stand (nieuwe site); zonder 'like' (oude versie in cache) = omschakelen
           const want = typeof b.like === "boolean" ? b.like : has === 0;
           if (want && !has) {
@@ -185,7 +180,7 @@ export default {
               .bind(photo, album, client, now).run();
             ctx.waitUntil(likeNotify(env, photo, album, me).catch(() => {}));
           } else if (!want && has) {
-            await db.prepare(`DELETE FROM likes WHERE photo=? AND client IN (${inList(devices)})`).bind(photo, ...devices).run();
+            await db.prepare(`DELETE FROM likes WHERE photo=? AND ${DEVICES}`).bind(photo, client, me).run();
           }
           return json(200, { count: await photoCount(db, photo), liked: want, welcome: welcome ? me : "", name: me });
         }

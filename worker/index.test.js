@@ -32,6 +32,20 @@ test("zelfde naam op twee toestellen = één persoon", async () => {
   assert.equal((await like("toestel-b2", "Oma", false)).count, 1); // weghalen op het ene toestel geldt voor de persoon
 });
 
+test("één persoon met meer dan 100 toestellen kan blijven liken", async () => {
+  const foto = "2026-01-01-test/2", nu = Date.now();
+  await env.DB.batch(Array.from({ length: 120 }, (_, i) => env.DB.prepare("INSERT INTO clients VALUES (?,?,?)").bind(`toestel-veel-${i}`, "Veel", nu)));
+  const doe = (client, on) => call("POST", "/like", { photo: foto, client, name: "Veel", like: on });
+  assert.equal((await doe("toestel-veel-1", true)).count, 1);
+  assert.equal((await doe("toestel-veel-2", false)).count, 0);
+});
+
+test("een onbekende site krijgt het toegestane adres niet te zien", async () => {
+  const cors = async (Origin) => (await worker.fetch(new Request("http://x/", { headers: { Origin } }), { ...env, ALLOWED_ORIGINS: "https://geheim.example" }, {})).headers.get("Access-Control-Allow-Origin");
+  assert.equal(await cors("https://vreemd.example"), null);
+  assert.equal(await cors("https://geheim.example"), "https://geheim.example");
+});
+
 test("alleen je eigen reactie verwijderen", async () => {
   const { comment } = await call("POST", "/comments", { photo: FOTO, client: "toestel-a1", name: "Oma", text: "Mooi" });
   const lijst = async () => (await call("GET", `/comments?photo=${FOTO}`)).comments.length;

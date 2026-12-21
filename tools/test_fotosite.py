@@ -1,5 +1,7 @@
 """Test van het inlezen, in een tijdelijke map: .venv/bin/python tools/test_fotosite.py"""
 import argparse
+import contextlib
+import io
 import json
 import os
 import tempfile
@@ -56,6 +58,18 @@ assert stopt(fs.sync_album, album, force=True) and staat() == eerst
 assert stopt(fs.sync_album, album) and staat() == eerst
 fs.sync_album(album, force=True)
 assert not (fs.OUT / "img/2026-01-01-x/2-lg.jpg").exists()
+
+# bewerkingen die niet te koppelen zijn worden gemeld
+(src / "edit").mkdir()
+Image.new("RGB", (60, 40), "blue").save(src / "edit/zonder-datum.jpg")
+for n in ("e1.jpg", "e2.jpg"):
+    ex = Image.Exif()
+    ex.get_ifd(0x8769)[36867] = "2026:01:01 10:00:00"
+    Image.new("RGB", (60, 40), "blue").save(src / "edit" / n, exif=ex)
+uit = io.StringIO()
+with contextlib.redirect_stdout(uit):
+    fs.sync_album({**album, "slug": "2026-01-01-y", "bewerkt": "edit"})
+assert "niet gebruikt: zonder-datum.jpg" in uit.getvalue() and "e2.jpg gebruikt, e1.jpg niet" in uit.getvalue()
 
 args = argparse.Namespace(folder="typfout", title="T", place=None, category=None, description=None, slug="2026-01-02-t", cover=None, min_rating=3)
 assert stopt(fs.cmd_add, args) and not fs.CATALOG.exists()

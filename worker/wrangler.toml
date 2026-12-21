@@ -17,3 +17,7 @@ database_id = "53fb17ee-46d8-4268-aac5-352bfb66f83b"
 name = "LIMIET"
 namespace_id = "1001"
 simple = { limit = 60, period = 60 }
+
+# fouten terug te zien in het Cloudflare-dashboard
+[observability]
+enabled = true

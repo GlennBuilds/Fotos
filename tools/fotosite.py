@@ -194,8 +194,15 @@ def sync_album(album, force=False):
     jpgs = lambda d: sorted(p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
     files = jpgs(src)
     # "bewerkt": submap met nabewerkte versies (andere bestandsnaam) → die gebruiken i.p.v. het origineel; id blijft van het origineel
-    edits = {shot_key(e): e for e in jpgs(src / album["bewerkt"])} if album.get("bewerkt") else {}
-    edits.pop(None, None)
+    edits = {}
+    for e in jpgs(src / album["bewerkt"]) if album.get("bewerkt") else []:
+        k = shot_key(e)
+        if not k:
+            print(f"  LET OP: bewerking zonder leesbare opnametijd, niet gebruikt: {e.name}")
+            continue
+        if k in edits:
+            print(f"  LET OP: twee bewerkingen van dezelfde foto: {e.name} gebruikt, {edits[k].name} niet")
+        edits[k] = e
     picked = {}
     for f in files:
         r = rating_of(f)
@@ -750,11 +757,16 @@ def cmd_publish(args):
     site = load_json(SITE, {})
     if (ROOT / "wrangler.jsonc").exists():
         return publish_cloudflare(site, args)
-    subprocess.run(["git", "add", "-A"], cwd=ROOT, check=True)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0:
+    # alleen de site zelf: code en losse bestanden gaan nooit ongezien mee naar de openbare repo
+    paths = ["--", "docs", "data", "albums.json", "site.json"]
+    subprocess.run(["git", "add", "-A", *paths], cwd=ROOT, check=True)
+    rest = subprocess.run(["git", "status", "--short", "--", ".", *(f":!{p}" for p in paths[1:])], cwd=ROOT, capture_output=True, text=True).stdout
+    if rest:
+        print("LET OP: niet meegestuurd, apart committen:\n" + rest.rstrip())
+    if subprocess.run(["git", "diff", "--cached", "--quiet", *paths], cwd=ROOT).returncode == 0:
         print("Niets nieuws om te publiceren.")
         return
-    subprocess.run(["git", "commit", "-q", "-m", args.message], cwd=ROOT, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", args.message, *paths], cwd=ROOT, check=True)
     subprocess.run(["git", "push", "-q"], cwd=ROOT, check=True)
     print("Gepubliceerd. GitHub Pages is binnen ~1 minuut bijgewerkt.")
 

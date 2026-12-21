@@ -228,7 +228,10 @@
           if (im.dataset.s === "sm") {
             const big = new Image();
             big.onload = () => { if (im.dataset.s === "lg-wait") { im.src = big.src; im.dataset.s = "lg"; } };
-            if (!d) big.onerror = () => toast("Deze foto laadt niet. Heb je verbinding?");
+            big.onerror = () => {
+              if (im.dataset.s === "lg-wait") im.dataset.s = "sm"; // bij terugbladeren opnieuw proberen
+              if (j === cur) toast("Deze foto laadt niet. Heb je verbinding?");
+            };
             big.src = src(p, "lg");
             im.dataset.s = "lg-wait";
           }

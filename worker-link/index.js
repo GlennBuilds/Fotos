@@ -35,7 +35,8 @@ export default {
       parts = decodeURIComponent(url.pathname).split("/").map(norm).filter(Boolean);
     } catch (e) {}
     let besloten = false;
-    const geheim = prive(env)[parts[0]];
+    const besl = prive(env);
+    const geheim = Object.hasOwn(besl, parts[0]) && besl[parts[0]]; // hasOwn: "constructor" bestaat op elk object
     if (geheim) { base = geheim; parts = parts.slice(1); besloten = true; }
     const key = parts.join("-");
     let target = base;
