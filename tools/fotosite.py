@@ -90,6 +90,10 @@ def esc(s):
     return html.escape(str(s or ""), quote=True)
 
 
+def fotos(n):
+    return f"{n}\u00a0foto" + ("" if n == 1 else "'s")
+
+
 def rating_of(path):
     m = RATING_RE.search(path.name)
     if m:
@@ -406,7 +410,7 @@ def card(a, root, big=False):
   <h3 class="card-title">{esc(a['title'])}</h3>
   {f'<span class="card-place">{esc(a["place"])}</span>' if a.get("place") else ""}
   <span class="card-date">{esc(a['date_label'])}</span>
-  <span class="card-count">{len(a['photos'])}<small>\u00a0foto's</small></span>
+  <span class="card-count">{fotos(len(a['photos']))}</span>
 </a>"""
 
 
@@ -417,7 +421,7 @@ def write_home(site, base, albums):
     if albums:
         h = albums[0]
         c = h["cover_p"]
-        meta = "\u00a0· ".join(f"<span>{esc(x)}</span>" for x in [h["date_label"], f"{len(h['photos'])}\u00a0foto's"] if x)  # puntje blijft aan het vorige woord
+        meta = "\u00a0· ".join(f"<span>{esc(x)}</span>" for x in [h["date_label"], fotos(len(h['photos']))] if x)  # puntje blijft aan het vorige woord
         if h.get("place"):
             meta = f"<i>{esc(h['place'])}</i>\u00a0· {meta}"
         body.append(f"""<section class="hero">
@@ -445,7 +449,7 @@ def write_home(site, base, albums):
   <div class="home-head">
     <div>
       <h2 class="large-title">Albums</h2>
-      <p class="subtitle">{len(albums)} album{'s' if len(albums) != 1 else ''} · {total} foto's</p>
+      <p class="subtitle">{len(albums)} album{'s' if len(albums) != 1 else ''} · {fotos(total)}</p>
     </div>
     {yearnav}
   </div>
@@ -503,7 +507,7 @@ def write_album(site, base, a, newer, older):
         head = ""
         if multi and d != "?":
             dd = dt.date.fromisoformat(d)
-            head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{len(ps)} foto\'s</small></h2>'
+            head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{fotos(len(ps))}</small></h2>'
         sections.append(f'<section class="day">{head}<div class="grid">{"".join(tiles)}</div></section>')
 
     def nav_card(x, label, icon):
@@ -517,7 +521,7 @@ def write_album(site, base, a, newer, older):
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
     # één gewone regel (plek · datum · aantallen), zoals op de omslag van de homepage
     facts = [f'<i>{esc(a["place"])}</i>' if a.get("place") else "", f'<span>{esc(a["date_label"])}</span>',
-             f"<span>{len(photos)}\u00a0foto's</span>", f"<span>{nsp}\u00a0soort{'en' if nsp != 1 else ''}</span>" if nsp else ""]
+             f"<span>{fotos(len(photos))}</span>", f"<span>{nsp}\u00a0soort{'en' if nsp != 1 else ''}</span>" if nsp else ""]
     facts = "\u00a0· ".join(x for x in facts if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
@@ -525,7 +529,7 @@ def write_album(site, base, a, newer, older):
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
     alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older else ""
-    end = (f'<section class="album-end"><p>Dat waren alle {len(photos)}\u00a0foto\'s</p>'
+    end = (f'<section class="album-end"><p>Dat waren alle {fotos(len(photos))}</p>'
            f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
     by = "" if site.get("afzender") is False else f'<p class="by">Foto\'s van {esc(site["owner"].split(" ")[0])}</p>'
     body = f"""{header(site, root, back=True, title=a["title"])}
@@ -548,7 +552,7 @@ def write_album(site, base, a, newer, older):
         "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
         "dl": f"{a['first'].isoformat()}_{re.sub(r'[^A-Za-z0-9]+', '', a['title'].title())}",
     }
-    descr = " · ".join(x for x in [a.get("place"), a["date_label"], f"{len(photos)} foto's"] if x)
+    descr = " · ".join(x for x in [a.get("place"), a["date_label"], fotos(len(photos))] if x)
     out = page(site, title=a["title"], description=descr, og_image=f"{base}img/{slug}/og.jpg", url=url, root=root,
                body_class="page-album", body=body, data_json=json_for_script(data))
     d = OUT / "album" / slug

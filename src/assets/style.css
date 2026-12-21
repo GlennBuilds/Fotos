@@ -145,11 +145,10 @@ p { text-wrap: pretty; }
 .card { position: relative; display: block; color: var(--ink-2); font-size: 16px; }
 .card img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--paper-2); }
 .card-title { margin: 12px 0 3px; color: var(--ink); font: 700 clamp(28px, 7vw, 34px)/1 var(--cond); letter-spacing: .02em; text-transform: uppercase; text-wrap: balance; }
-.card:hover .card-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+@media (hover: hover) { .card:hover .card-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; } }
 .card-place { color: var(--bos-ink); }
 .card-place::after, .card-date::after { content: "\00a0· "; font-style: normal; color: var(--ink-2); }
-.card-count small { font: inherit; }
-.card-hit { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 130px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 6px; border-radius: 4px; background: var(--sheet); color: var(--water); font-size: 15px; font-weight: 500; }
+.card-hit { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 6px; border-radius: 4px; background: var(--sheet); color: var(--water); font-size: 15px; font-weight: 500; }
 .empty { text-align: center; color: var(--ink-2); padding: 56px 0; }
 .empty .btn { margin-top: 14px; }
 
