@@ -11,3 +11,9 @@ binding = "DB"
 database_name = "fotoalbum"
 database_id = "53fb17ee-46d8-4268-aac5-352bfb66f83b"
 
+
+# ruim voor een familie achter één wifi-adres, te krap voor een script
+[[ratelimits]]
+name = "LIMIET"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }

@@ -1,0 +1,65 @@
+"""Test van het inlezen, in een tijdelijke map: .venv/bin/python tools/test_fotosite.py"""
+import argparse
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+import fotosite as fs
+
+tmp = tempfile.TemporaryDirectory()
+t = Path(tmp.name)
+fs.ICLOUD, fs.OUT, fs.DATA, fs.CATALOG = t / "icloud", t / "docs", t / "data", t / "albums.json"
+fs.build = lambda: None
+src = fs.ICLOUD / "map"
+src.mkdir(parents=True)
+album = {"slug": "2026-01-01-x", "source": "map"}
+
+
+def foto(name, taken, mtime):
+    ex = Image.Exif()
+    ex[306] = taken
+    Image.new("RGB", (60, 40), "red").save(src / name, exif=ex)
+    os.utime(src / name, (mtime, mtime))
+
+
+def stopt(fn, *a, **k):
+    try:
+        fn(*a, **k)
+    except SystemExit:
+        return True
+    return False
+
+
+def staat():
+    return {f.name: f.read_bytes() for d in (fs.DATA, fs.OUT) for f in d.rglob("*") if f.is_file()}
+
+
+foto("A-1(4*).jpg", "2026:01:01 10:00:00", 1000)
+foto("A-2(4*).jpg", "2026:01:01 11:00:00", 1000)
+fs.sync_album(album)
+eerst = staat()
+assert len(json.loads(eerst["2026-01-01-x.json"])["photos"]) == 2
+
+foto("A-1(4*).jpg", "2026:01:01 10:00:00", 2000)  # opnieuw geëxporteerd, zelfde foto: mag
+assert not stopt(fs.sync_album, album)
+eerst = staat()
+foto("A-1(4*).jpg", "2026:01:01 12:00:00", 3000)  # nummer 1 is nu een andere foto
+assert stopt(fs.sync_album, album) and staat() == eerst
+foto("A-1(4*).jpg", "2026:01:01 10:00:00", 2000)
+foto("B-2(4*).jpg", "2026:01:01 13:00:00", 1000)  # twee keer nummer 2
+assert stopt(fs.sync_album, album, force=True) and staat() == eerst
+(src / "B-2(4*).jpg").unlink()
+(src / "A-2(4*).jpg").unlink()  # foto verdwenen
+assert stopt(fs.sync_album, album) and staat() == eerst
+fs.sync_album(album, force=True)
+assert not (fs.OUT / "img/2026-01-01-x/2-lg.jpg").exists()
+
+args = argparse.Namespace(folder="typfout", title="T", place=None, category=None, description=None, slug="2026-01-02-t", cover=None, min_rating=3)
+assert stopt(fs.cmd_add, args) and not fs.CATALOG.exists()
+args.folder = "map"
+fs.cmd_add(args)
+assert [a["slug"] for a in json.loads(fs.CATALOG.read_text())] == ["2026-01-02-t"]
+print("ok")

@@ -10,12 +10,11 @@ const norm = (s) =>
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
 export function find(albums, key) {
-  const slugs = Object.keys(albums).sort().reverse(); // nieuwste eerst
+  const slugs = Object.keys(albums).sort(); // oudste eerst: een gedeelde link blijft naar hetzelfde album gaan
   const short = (slug) => slug.replace(/^\d{4}-\d{2}-\d{2}-/, "");
   return (
     slugs.find((s) => s === key) ||
-    slugs.find((s) => short(s) === key) ||
-    slugs.find((s) => norm(String(albums[s])) === key) ||
+    slugs.find((s) => short(s) === key || norm(String(albums[s])) === key) ||
     slugs.find((s) => short(s).startsWith(key + "-")) ||
     null
   );

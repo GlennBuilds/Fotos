@@ -160,6 +160,24 @@ def shot_key(path):
         return None
 
 
+def check_kept(slug, old, picked):
+    """Likes en gedeelde links hangen aan het fotonummer: stop als een foto verdwijnt of een nummer een andere foto wordt."""
+    from PIL import Image
+    gone = [pid for pid in old if pid not in picked]
+    moved = []
+    for pid, (f, _) in picked.items():
+        prev = old.get(pid)
+        if prev and prev.get("taken") and prev.get("src_mtime") != int(f.stat().st_mtime):
+            with Image.open(f) as im:
+                if exif_info(im).get("taken") != prev["taken"]:
+                    moved.append(pid)
+    if gone or moved:
+        sys.exit(f"{slug}: gestopt, niets gewijzigd."
+                 + (f"\n  verdwenen: {', '.join(gone)}" if gone else "")
+                 + (f"\n  andere opnametijd onder hetzelfde nummer: {', '.join(moved)}" if moved else "")
+                 + f"\n  Klopt dit? Draai dan: fotosite.py sync {slug} --force")
+
+
 def sync_album(album, force=False):
     from PIL import Image, ImageOps
 
@@ -178,7 +196,7 @@ def sync_album(album, force=False):
     # "bewerkt": submap met nabewerkte versies (andere bestandsnaam) → die gebruiken i.p.v. het origineel; id blijft van het origineel
     edits = {shot_key(e): e for e in jpgs(src / album["bewerkt"])} if album.get("bewerkt") else {}
     edits.pop(None, None)
-    photos = []
+    picked = {}
     for f in files:
         r = rating_of(f)
         if r < min_rating:
@@ -188,6 +206,14 @@ def sync_album(album, force=False):
         if edits and (e := edits.pop(shot_key(f), None)):  # pop: één bewerking hoort bij één origineel
             print(f"  bewerkt: {f.name} → {e.name}")
             f = e
+        if pid in picked:
+            sys.exit(f"{slug}: twee foto's met nummer {pid}: {picked[pid][0].name} en {f.name}. Niets gewijzigd.")
+        picked[pid] = (f, r)
+    if not force:
+        check_kept(slug, old, picked)
+
+    photos = []
+    for pid, (f, r) in picked.items():
         sm_p, lg_p = img_dir / f"{pid}-sm.jpg", img_dir / f"{pid}-lg.jpg"
         mtime = int(f.stat().st_mtime)
         prev = old.get(pid)
@@ -247,14 +273,10 @@ def make_og(album, photos, img_dir):
 
 # ---------------------------------------------------------------- build
 ICON = {
-    "arrow": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
-    "back": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
     "search": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-    "pin": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
     "chev": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg>',
     "chevr": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 16.5 12 9 19.5"/></svg>',
     "share": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>',
-    "mark": '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><path d="M16 3v9M28.4 12l-8.6 2.8M23.6 26.5l-5.3-7.3M8.4 26.5l5.3-7.3M3.6 12l8.6 2.8"/></svg>',
 }
 
 
@@ -290,6 +312,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 {body}
 <script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen", "camera", "tellers") if k in site}}, ensure_ascii=False)}</script>
 <script type="application/json" id="page-data">{data_json}</script>
+<script src="{root}assets/ververs.js?v={site['_v']}" defer></script>
 <script src="{root}assets/{script}?v={site['_v']}" defer></script>
 </body>
 </html>
@@ -394,9 +417,9 @@ def build():
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
 
 
-def card(a, root, big=False):
+def card(a, root):
     c = a["cover_p"]
-    img = f"{root}img/{a['slug']}/{c['id']}-{'lg' if big else 'sm'}.jpg"
+    img = f"{root}img/{a['slug']}/{c['id']}-sm.jpg"
     search = " ".join([a["title"], a.get("place", ""), a.get("category", ""), a["date_label"], a.get("description", "")]
                       + [f"{p['sp'].get('nl', '')} {p['sp']['sci']}" for p in a["photos"] if p.get("sp")])
     search = unicodedata.normalize("NFKD", search.lower()).encode("ascii", "ignore").decode()
@@ -612,9 +635,8 @@ def cmd_add(args):
         sys.exit(f"Album bestaat al: {slug}")
     album = {"slug": slug, "source": src, "title": title, "place": args.place or "", "category": args.category or "",
              "description": args.description or "", "min_rating": args.min_rating, "cover": args.cover}
-    catalog.append(album)
-    save_json(CATALOG, catalog)
-    sync_album(album)
+    sync_album(album)  # eerst de foto's: bij een fout in de mapnaam komt het album niet in de lijst
+    save_json(CATALOG, catalog + [album])
     build()
 
 
@@ -641,7 +663,7 @@ def lookup_species(sci):
     return {"nl": nl, "url": hit.get("permalink", ""), "group": hit.get("group_name", "")}
 
 
-def cmd_determinaties_inat(args):
+def cmd_determinaties(args):
     """iNaturalist-lijst (tab-gescheiden): Foto | Wetenschappelijke naam | Nederlandse naam | Status iNaturalist.
     Foto mag een reeks zijn (15-17). Vervangt de namen; 'zelfde_vondst' blijft staan."""
     path = DETS / f"{args.slug}.json"
@@ -649,7 +671,7 @@ def cmd_determinaties_inat(args):
     old = out.get("fotos", {})
     fotos, n = {}, 0
     levels = {"geslacht": "Geslacht", "familie": "Familie", "orde": "Orde", "klasse": "Klasse"}
-    for line in Path(args.xlsx).read_text(encoding="utf-8").splitlines():
+    for line in Path(args.lijst).read_text(encoding="utf-8").splitlines():
         cols = [c.strip() for c in line.split("\t")]
         if len(cols) < 4 or not re.match(r"^\d+(-\d+)?$", cols[0]):
             continue
@@ -683,46 +705,9 @@ def cmd_determinaties_inat(args):
     gone = sorted(set(old) - set(fotos), key=int)
     if gone:
         print(f"  niet meer in de lijst, naam vervalt: {', '.join(gone)}")
-    out["bron"] = f"iNaturalist ({Path(args.xlsx).name})"
+    out["bron"] = f"iNaturalist ({Path(args.lijst).name})"
     out["fotos"] = fotos
     save_json(path, out)
-    print(f"{n} determinaties opgeslagen voor {args.slug}")
-
-
-def cmd_determinaties(args):
-    if not str(args.xlsx).lower().endswith((".xlsx", ".xlsm")):
-        return cmd_determinaties_inat(args)
-    import openpyxl
-    wb = openpyxl.load_workbook(args.xlsx, data_only=True)
-    ws = wb["Determinaties"] if "Determinaties" in wb.sheetnames else wb.worksheets[0]
-    header_row = None
-    for row in ws.iter_rows(min_row=1, max_row=20):
-        vals = [str(c.value or "").strip().lower() for c in row]
-        if "foto" in vals and any("wetenschappelijke" in v for v in vals):
-            header_row = row[0].row
-            cols = {v: i for i, v in enumerate(vals)}
-            break
-    if not header_row:
-        sys.exit("Kopregel met 'Foto' en 'wetenschappelijke naam' niet gevonden.")
-    ci = lambda key: next(i for v, i in cols.items() if key in v)
-    c_foto, c_file, c_sci, c_lvl, c_stat = ci("foto"), ci("bestandsnaam"), ci("wetenschappelijke"), ci("niveau"), ci("status")
-    out = load_json(DETS / f"{args.slug}.json", {"bron": "", "fotos": {}})
-    out["bron"] = Path(args.xlsx).name
-    n = 0
-    for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
-        if not row[c_foto] or not row[c_sci]:
-            continue
-        m = NUM_RE.search(str(row[c_file] or ""))
-        pid = m.group(1) if m else str(row[c_foto])
-        sci = str(row[c_sci]).strip()
-        info = lookup_species(sci)
-        out["fotos"][pid] = {
-            "sci": sci, "nl": info.get("nl", ""), "url": info.get("url", ""),
-            "niveau": str(row[c_lvl] or "").strip(), "zeker": "onzeker" not in str(row[c_stat] or "").lower(),
-        }
-        n += 1
-        print(f"  foto {pid}: {sci} → {info.get('nl') or '(geen Nederlandse naam)'}")
-    save_json(DETS / f"{args.slug}.json", out)
     print(f"{n} determinaties opgeslagen voor {args.slug}")
 
 
@@ -788,7 +773,7 @@ def main():
     a.add_argument("--min-rating", type=int, default=3)
     dp = sp.add_parser("determinaties")
     dp.add_argument("slug")
-    dp.add_argument("xlsx")
+    dp.add_argument("lijst")
     s = sp.add_parser("sync")
     s.add_argument("slug", nargs="?")
     s.add_argument("--force", action="store_true")
@@ -808,7 +793,7 @@ def main():
         build()
     elif args.cmd == "serve":
         from devserver import serve
-        serve(OUT, args.port, ROOT / ".dev" / "dev.sqlite")
+        serve(OUT, args.port, ROOT)
     elif args.cmd == "publish":
         cmd_publish(args)
 

@@ -12,49 +12,6 @@
   const listNl = (xs, last) => xs.length > 1 ? `${xs.slice(0, -1).join(", ")} ${last} ${xs.at(-1)}` : xs[0];
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const API = (LOCAL ? "/api" : (SITE.api || "")).replace(/\/$/, "");
-
-  // Nieuwere versie van de site online? Dan meteen verversen. (GitHub bewaart pagina's anders tot 10 minuten.)
-  function checkVersion(script) {
-    try {
-      const u = new URL(location.href);
-      if (u.searchParams.has("v")) { u.searchParams.delete("v"); history.replaceState(history.state, "", u.pathname + u.search + u.hash); }
-    } catch (e) { /* */ }
-    const me = SITE.v || "", s = document.querySelector(`script[src*="assets/${script}"]`);
-    if (!me || !s || ["localhost", "127.0.0.1"].includes(location.hostname)) return;
-    const url = new URL("../versie.json", s.src).href;
-    let busy = false;
-    const run = () => {
-      if (busy || document.hidden) return;
-      busy = true;
-      fetch(`${url}?t=${Date.now()}`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          busy = false;
-          if (!d || !d.v || d.v <= me) return;
-          if (document.documentElement.classList.contains("lb-open") || [...document.querySelectorAll("textarea, input")].some((x) => x.value && x.type !== "hidden" && x.name !== "website" && x.name !== "name")) { setTimeout(run, 30000); return; } // niet midden in iets; straks nog eens kijken
-          // Hooguit drie pogingen per versie, met steeds een minuut meer ertussen. Elke poging krijgt een eigen adres:
-          // kwam er toch nog een oude pagina terug (GitHub is niet overal tegelijk bijgewerkt), dan blijft die niet hangen.
-          // De pogingen tellen per pagina: is de homepage al ververst, dan moet een album dat nog oud in de cache zit zelf ook meteen verversen.
-          try {
-            let t = JSON.parse(sessionStorage.getItem("fa_vt") || "{}");
-            if (t.v !== d.v || !t.p) t = { v: d.v, p: {} };
-            const mine = t.p[location.pathname] || { n: 0, t: 0 };
-            const wait = mine.t + mine.n * 60000 - Date.now();
-            if (mine.n >= 3) return;
-            if (wait > 0) { setTimeout(run, wait + 1000); return; }
-            t.p[location.pathname] = { n: mine.n + 1, t: Date.now() };
-            sessionStorage.setItem("fa_vt", JSON.stringify(t));
-          } catch (e) { return; } // zonder opslag niet herladen: dat kan blijven rondgaan
-          const next = new URL(location.href);
-          next.searchParams.set("v", `${d.v}.${Date.now().toString(36)}`);
-          location.replace(next.href);
-        })
-        .catch(() => { busy = false; });
-    };
-    run();
-    document.addEventListener("visibilitychange", run);
-  }
-  checkVersion("beheer.js");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ub64 = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - (s.length % 4)) % 4); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); };
   let token = store.get("fa_owner"), expired = false;
@@ -143,8 +100,11 @@
         try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Testmelding verstuurd." : "Niet aangekomen: " + (d.errors || []).join("; "); }
         catch (err) { $("#err").textContent = err.message; }
       }));
-      $("#unpair").addEventListener("click", () => {
+      $("#unpair").addEventListener("click", async () => {
         if (!confirm("Dit toestel ontkoppelen? Je ziet dan geen overzicht meer tot je opnieuw koppelt met een code.")) return;
+        // ook het meldingen-abonnement opzeggen, anders blijven namen en reacties hier binnenkomen
+        const off = await sub.unsubscribe().catch(() => false);
+        if (!off) { $("#err").textContent = "Meldingen uitzetten lukte niet. Probeer het nog eens."; return; }
         token = null; store.del("fa_owner"); $("#dash").innerHTML = ""; render();
       });
       return;

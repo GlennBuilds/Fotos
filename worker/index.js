@@ -1,5 +1,5 @@
 // Fotoalbum-API: likes en reacties. Cloudflare Worker + D1 (gratis tier).
-// Endpoints (zelfde gedrag als tools/devserver.py):
+// Endpoints:
 //   GET    /stats?album=<slug>&client=<id>   -> { likes:{photo:n}, comments:{photo:n}, mine:[photo] }
 //   POST   /like      { photo, client }      -> { count, liked }   (toggle)
 //   GET    /comments?photo=<slug>/<id>       -> { comments:[...] }
@@ -145,6 +145,9 @@ export default {
       }
 
       if (req.method === "POST" && (path === "/like" || path === "/comments" || (path === "/download" && env.DOWNLOADS === "on"))) {
+        // per IP-adres (het toestel-id verzint de afzender zelf); zonder binding LIMIET geen grens
+        if (env.LIMIET && !(await env.LIMIET.limit({ key: req.headers.get("CF-Connecting-IP") || "-" })).success)
+          return json(429, { error: "Even rustig aan — probeer het zo nog eens." });
         let b = {};
         try { b = await req.json(); } catch (e) { /* leeg */ }
         const photo = String(b.photo || ""), client = String(b.client || "").slice(0, 64);
@@ -299,6 +302,7 @@ export default {
       }
       return json(404, { error: "Niet gevonden" });
     } catch (e) {
+      console.error(req.method, path, e);
       return json(500, { error: "Er ging iets mis, probeer het later nog eens." });
     }
   },

@@ -6,7 +6,7 @@ __pycache__/
 CONTEXT.md
 DECISIONS.md
 AGENTS.md
-worker/.wrangler/
+.wrangler/
 worker/node_modules/
 .claude/
 
