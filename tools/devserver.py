@@ -52,6 +52,7 @@ def serve(out_dir, port, root):
     worker = subprocess.Popen([WRANGLER, "dev", *local, "--ip", "127.0.0.1", "--port", str(port + 1000), "--var", "ADMIN_KEY:dev-token"], cwd=WORKER, stdin=subprocess.DEVNULL)
     try:
         print(f"Fotoalbum lokaal: http://localhost:{port}/  (koppelcode 123456, Ctrl+C om te stoppen)", flush=True)
+        ThreadingHTTPServer.request_queue_size = 128  # anders vallen foto's weg als de browser er veel tegelijk vraagt
         ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(out_dir))).serve_forever()
     finally:
         worker.terminate()

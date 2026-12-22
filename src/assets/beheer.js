@@ -140,6 +140,7 @@
     const s = new Date(ts).toLocaleDateString("nl-NL", o);
     return s[0].toUpperCase() + s.slice(1);
   }
+  const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.7 4 7.3 4c2 0 3.6 1.1 4.7 2.7C13.1 5.1 14.7 4 16.7 4c3.6 0 5.9 3.6 4.6 7.1-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>';
   const plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
   const ANON = "Iemand zonder naam";
   const isNew = (ts) => prevSeen && ts > prevSeen;
@@ -157,6 +158,7 @@
   function thumb(photo, m, cls = "") {
     const [a, id] = photo.split("/");
     const label = m.names[photo] || `Foto ${id}`;
+    if (id === "gastenboek") return `<a class="tl-thumb guest" href="../album/${esc(a)}/#gastenboek" title="Gastenboek" aria-label="Gastenboek"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4z"/></svg></a>`;
     return `<a class="tl-thumb${cls}" href="../album/${esc(a)}/#${esc(id)}" title="${esc(label)}"><img src="../img/${esc(a)}/${esc(id)}-sm.jpg" alt="${esc(label)}" loading="lazy"></a>`;
   }
 
@@ -204,12 +206,17 @@
     d.likes.forEach((l) => { const r = row(l); r.names.push(l.wie || ANON); r.last = Math.max(r.last, l.created); });
     (d.downloads || []).forEach((x) => { const r = row(x); r.dls.push(x.wie || ANON); r.last = Math.max(r.last, x.created); });
     const rows = Object.values(per).sort((a, b) => b.names.length - a.names.length || b.dls.length - a.dls.length || byId(a.photo.split("/")[1], b.photo.split("/")[1]));
-    if (!rows.length) return `<p class="muted tl-empty">Nog geen likes.</p>`;
-    return `<h2>Meeste likes eerst</h2><ul class="per-photo">${rows.map((p) => {
-      const id = p.photo.split("/")[1];
-      return `<li>${thumb(p.photo, m, " thumb")}<div><div>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${plural(p.names.length, "like", "likes")}</b><span class="muted">${p.dls.length ? ` · ${plural(p.dls.length, "download", "downloads")}` : ""} · ${esc(m.names[p.photo] || `Foto ${id}`)}</span></div>
-        <div class="names">${p.names.map(esc).join(", ")}${p.dls.length ? `${p.names.length ? "<br>" : ""}Gedownload door ${[...new Set(p.dls)].map(esc).join(", ")}` : ""}</div></div></li>`;
-    }).join("")}</ul>`;
+    if (!rows.length) return `<p class="muted tl-empty">Nog geen likes${SITE.downloads ? " of downloads" : ""}.</p>`;
+    const max = rows[0].names.length;
+    // breedte in zesden: de meest gelikete foto's vullen de halve muur
+    const size = (n) => (max < 2 ? 2 : n > max * .75 ? 3 : n > max * .4 ? 2 : 1);
+    return `<h2>Hoe meer likes, hoe groter</h2><div class="wall">${rows.map((p) => {
+      const id = p.photo.split("/")[1], label = m.names[p.photo] || `Foto ${id}`, dls = [...new Set(p.dls)];
+      return `<button type="button" style="--k:${size(p.names.length)}" aria-expanded="false" aria-label="${esc(label)}, ${plural(p.names.length, "like", "likes")}"><img src="../img/${esc(p.album)}/${esc(id)}-sm.jpg" alt="" loading="lazy">${p.names.length ? `<span>${HEART}${p.names.length}</span>` : ""}</button>
+        <div class="wall-info" hidden><p>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(label)}</b> · ${esc(m.titles[p.album] || p.album)}</p>
+          ${p.names.length ? `<p>Leuk gevonden door ${esc(listNl(p.names, "en"))}</p>` : ""}${dls.length ? `<p class="muted">Gedownload door ${esc(listNl(dls, "en"))}</p>` : ""}
+          <a href="../album/${esc(p.album)}/#${esc(id)}">Bekijk de foto</a></div>`;
+    }).join("")}</div>`;
   }
 
   // per persoon (zoals het eerdere overzicht): per album wie welke foto's leuk vond
@@ -281,6 +288,12 @@
       box.onclick = async (e) => {
         const more = e.target.closest(".tl-more");
         if (more) more.parentElement.classList.add("open");
+        const pick = e.target.closest(".wall button");
+        if (pick) {
+          const open = pick.getAttribute("aria-expanded") === "true";
+          box.querySelectorAll('.wall [aria-expanded="true"]').forEach((x) => { x.setAttribute("aria-expanded", "false"); x.nextElementSibling.hidden = true; });
+          if (!open) { pick.setAttribute("aria-expanded", "true"); pick.nextElementSibling.hidden = false; pick.nextElementSibling.scrollIntoView({ block: "nearest" }); }
+        }
         const hide = e.target.closest("[data-hide]");
         if (hide && confirm("Deze reactie verbergen? Niemand ziet hem dan nog op de site.")) {
           try { await api(`/owner/comments/${hide.dataset.hide}`, { method: "DELETE" }); renderDash(); } catch (err) { alert(err.message); }

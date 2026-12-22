@@ -77,3 +77,21 @@ args.folder = "map"
 fs.cmd_add(args)
 assert [a["slug"] for a in json.loads(fs.CATALOG.read_text())] == ["2026-01-02-t"]
 print("ok")
+
+# raster met ritme: alle foto's precies één keer, geen staande foto alleen als het anders kan
+ars = [1.5, .67, 1.5, .67, .67, 1.5, .67, .67, .67, .67, .67, .67, .67, 1.5, .67, .67, .67, 1.5, 1.5, 1.5, .67, .67, 1.5, 1.5]
+rows = fs.rows_phone(ars)
+assert sum(rows) == len(ars) and max(rows) <= 4
+i = 0
+for k in rows:
+    assert k > 1 or ars[i] >= 1
+    i += k
+assert fs.rows_phone([.67]) == [1] and fs.rows_phone([]) == []
+
+# leeftijd op de dag van het album
+from datetime import date
+g = date(2025, 1, 31)
+for d, w in [(date(2025, 1, 30), None), (g, "net geboren"), (date(2025, 2, 1), "1 dag oud"), (date(2025, 2, 13), "13 dagen oud"), (date(2025, 2, 14), "2 weken oud"),
+             (date(2025, 4, 30), "12 weken oud"), (date(2025, 5, 1), "3 maanden oud"), (date(2026, 1, 30), "11 maanden oud"), (date(2027, 1, 31), "2 jaar oud")]:
+    assert fs.leeftijd(g, d) == w, (d, fs.leeftijd(g, d))
+print("ok: raster en leeftijd")

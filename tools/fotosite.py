@@ -14,6 +14,7 @@ import argparse
 import datetime as dt
 import html
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -283,6 +284,7 @@ ICON = {
     "search": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     "chev": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg>',
     "chevr": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 16.5 12 9 19.5"/></svg>',
+    "down": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></svg>',
     "share": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>',
 }
 
@@ -327,8 +329,8 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 
 
 def header(site, root, back=False, title=""):
+    mid = f'\n    <span class="top-title" aria-hidden="true">{esc(title)}</span>' if title else ""
     if back:
-        mid = f'\n    <span class="top-title" aria-hidden="true">{esc(title)}</span>' if title else ""
         return f"""<header class="topbar">
   <div class="wrap topbar-in">
     <a class="back" href="{root}">{ICON["chev"]}<span>Albums</span></a>{mid}
@@ -336,7 +338,7 @@ def header(site, root, back=False, title=""):
 </header>"""
     return f"""<header class="topbar">
   <div class="wrap topbar-in">
-    <a class="brand" href="{root}"><img src="{root}assets/icon.svg?v={site['_v']}" alt="" width="28" height="28"><span>{esc(site['title'])}</span></a>
+    <a class="brand" href="{root}"><img src="{root}assets/icon.svg?v={site['_v']}" alt="" width="28" height="28"><span>{esc(site['title'])}</span></a>{mid}
   </div>
 </header>"""
 
@@ -346,6 +348,44 @@ def footer(site):
     return f"""<footer class="footer"><div class="wrap">
   <p>© {year} {esc(site['owner'])}</p>
 </div></footer>"""
+
+
+def leeftijd(geboren, d):
+    """Hoe oud het kindje op deze dag was (site.json "geboren"); None vóór de geboorte."""
+    days = (d - geboren).days
+    months = (d.year - geboren.year) * 12 + d.month - geboren.month - (d.day < geboren.day)
+    if days < 0:
+        return None
+    if days == 0:
+        return "net geboren"
+    if days < 14:
+        return f"{days} dag{'en' if days != 1 else ''} oud"
+    if months < 3:
+        return f"{days // 7} weken oud"
+    return f"{months} maanden oud" if months < 24 else f"{months // 12} jaar oud"
+
+
+def rows_phone(ars, target=4 / 7):
+    """Rijen voor de telefoon (site.json "ritme"): beste verdeling waarbij elke rij de breedte vult.
+    target = gewenste rijhoogte en .011 = tussenruimte, t.o.v. de breedte; een staande foto staat alleen als het niet anders kan."""
+    best, cut = [0.0], [0]
+    for j in range(1, len(ars) + 1):
+        opts = []
+        for i in range(max(0, j - 4), j):
+            cost = (j - i) * abs(math.log((1 - .011 * (j - i - 1)) / sum(ars[i:j]) / target)) + .05 + (9 if j - i == 1 and ars[i] < 1 else 0)
+            opts.append((best[i] + cost, i))
+        b, i = min(opts)
+        best.append(b)
+        cut.append(i)
+    rows, j = [], len(ars)
+    while j:
+        rows.insert(0, j - cut[j])
+        j = cut[j]
+    return rows
+
+
+def gastenboek(site):
+    return bool(site.get("gastenboek") and site.get("api") and site.get("reacties") is not False)
 
 
 def album_meta(album, photos):
@@ -419,7 +459,8 @@ def build():
     save_json(OUT / "versie.json", {"v": site["_v"]})  # pagina's verversen zichzelf als er een nieuwere versie is
     save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": (p["sp"].get("nl") or p["sp"]["sci"]) if p.get("sp") else f"Foto {i}"
                                        for x in albums for i, p in enumerate(x["photos"], 1)
-                                       if p.get("sp") or not p["id"].isdigit()})  # soortnamen in meldingen
+                                       if p.get("sp") or not p["id"].isdigit()}  # soortnamen in meldingen
+              | ({f"{x['slug']}/gastenboek": "Gastenboek" for x in albums} if gastenboek(site) else {}))
     write_404(site, base)
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
 
@@ -467,6 +508,8 @@ def card(a, root):
 def write_home(site, base, albums):
     root = ""
     body = [header(site, root)]
+    if len(albums) == 1:  # één album: de homepage is alleen een extra tik, dus meteen door (bij album twee komt hij vanzelf terug)
+        body.insert(0, f'<script>location.replace("album/{albums[0]["slug"]}/" + location.hash)</script>')
     total = sum(len(a["photos"]) for a in albums)
     if albums:
         h = albums[0]
@@ -549,17 +592,21 @@ def write_album(site, base, a, newer, older):
     sections = []
     for n, (d, ps) in enumerate(groups.items(), 1):
         tiles = []
-        for p in ps:
-            ar = p["sw"] / p["sh"]
+        ars = [p["sw"] / p["sh"] for p in ps]
+        phone = []  # per foto: deel van de rijbreedte en aantal foto's in die rij
+        for k in rows_phone(ars) if site.get("ritme") else []:
+            row = ars[len(phone):len(phone) + k]
+            phone += [f";--m:{x / sum(row):.4f};--n:{k}" for x in row]
+        for p, ar, m in zip(ps, ars, phone or [""] * len(ps)):
             tiles.append(
-                f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f};--c:{tint(slug, p["id"])}">'
+                f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}{m};--c:{tint(slug, p["id"])}">'
                 f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
                 f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
         head = ""
         if multi and d != "?":
             dd = dt.date.fromisoformat(d)
             head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{fotos(len(ps))}</small></h2>'
-        sections.append(f'<section class="day">{head}<div class="grid">{"".join(tiles)}</div></section>')
+        sections.append(f'<section class="day">{head}<div class="grid{" ritme" if site.get("ritme") else ""}">{"".join(tiles)}</div></section>')
 
     def nav_card(x, label, icon):
         if not x:
@@ -570,9 +617,10 @@ def write_album(site, base, a, newer, older):
                 f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
+    oud = leeftijd(dt.date.fromisoformat(site["geboren"]), a["first"]) if site.get("geboren") else None
     # één gewone regel (plek · datum · aantallen), zoals op de omslag van de homepage
     facts = [f'<i>{esc(a["place"])}</i>' if a.get("place") else "", f'<span>{esc(a["date_label"])}</span>',
-             f"<span>{fotos(len(photos))}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
+             f"<span>{oud}</span>" if oud else "", f"<span>{fotos(len(photos))}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
     # veldgids: elke soort één keer, met de eerste foto ervan; tik = die foto groot
     gids = {}
     for p in photos:
@@ -590,6 +638,16 @@ def write_album(site, base, a, newer, older):
     facts = "\u00a0· ".join(x for x in facts if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
+    # einde van het album; app.js vult ze en laat ze pas zien als er iets te tonen is
+    favs = f"""<section id="favorieten" class="end-block" hidden><h2>Jouw favorieten</h2><div class="fotos"></div>
+    <button class="btn" type="button">{ICON["down"]}<span>Sla ze op</span></button></section>""" if site.get("favorieten") else ""
+    guest = """<section id="gastenboek" class="end-block" hidden><h2>Laat iets liefs achter</h2>
+    <p>Een berichtje bij het hele album. Iedereen met de link kan het lezen.</p>
+    <ol class="lb-comments"></ol><p class="lb-note" role="status"></p>
+    <form class="lb-form" autocomplete="on"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <textarea name="text" rows="2" maxlength="1000" placeholder="Schrijf een berichtje…" aria-label="Berichtje" required></textarea>
+      <div class="row"><input name="name" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name" required><button type="submit">Plaatsen</button></div>
+    </form></section>""" if gastenboek(site) else ""
     nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Nieuwer album", "chev")}{nav_card(older, "Ouder album", "chevr")}</nav>' if newer or older else ""
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
@@ -598,7 +656,7 @@ def write_album(site, base, a, newer, older):
     end = (f'<section class="album-end">{ZON}<p>Dat waren alle {fotos(len(photos))}</p>'
            f'<div class="end-actions">{share}{alle}</div><p class="tot">Tot het volgende album</p></section>') if share or alle else ""
     by = "" if site.get("afzender") is False else f'<p class="by">Foto\'s van {esc(site["owner"].split(" ")[0])}</p>'
-    body = f"""{header(site, root, back=True, title=a["title"])}
+    body = f"""{header(site, root, back=bool(newer or older), title=a["title"])}
 <main class="wrap album">
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
@@ -610,6 +668,8 @@ def write_album(site, base, a, newer, older):
   {veldgids}
   {''.join(sections)}
   {slot}
+  {favs}
+  {guest}
   {end}
   {nav}
 </main>
