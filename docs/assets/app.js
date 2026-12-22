@@ -158,6 +158,19 @@
     const state = { likes: {}, comments: {}, mine: new Set(), on: !!API };
     const tiles = new Map($$(".tile").map((t) => [t.dataset.id, t]));
 
+    /* foto niet geladen (slecht bereik): vanzelf opnieuw, ook zodra er weer verbinding is */
+    tiles.forEach((t) => {
+      const im = $("img", t);
+      if (im.complete && im.naturalWidth) return;
+      let tries = 0;
+      const again = () => { if (im.complete && !im.naturalWidth) im.src = im.src; };
+      const failed = () => { if (tries < 4) setTimeout(again, 1500 * 2 ** tries++); };
+      im.addEventListener("load", () => { t.classList.remove("mis"); window.removeEventListener("online", again); }, { once: true });
+      im.addEventListener("error", failed);
+      window.addEventListener("online", again);
+      if (im.complete) failed(); // al mislukt voordat dit script draaide
+    });
+
     /* albumtitel in de menubalk zodra de grote titel uit beeld is */
     const bigTitle = $(".album-head h1"), topbar = $(".topbar");
     if (bigTitle && topbar && "IntersectionObserver" in window) {
@@ -174,9 +187,9 @@
         <div class="lb-top"><button class="lb-btn lb-close" aria-label="Sluiten">${I.close}</button><div class="lb-title"></div><span class="lb-count"></span></div>
         <button class="lb-btn lb-nav lb-prev" aria-label="Vorige foto">${I.prev}</button>
         <button class="lb-btn lb-nav lb-next" aria-label="Volgende foto">${I.next}</button>
-        <figure class="lb-fig"><div class="lb-track"></div><div class="lb-pop">${I.heart}</div></figure>
+        <figure class="lb-fig"><div class="lb-track"></div></figure>
         <div class="lb-bar">
-          <button class="lb-act like" aria-pressed="false" aria-label="Vind ik leuk">${I.heart}<span class="n">0</span></button>
+          <button class="lb-act like" aria-pressed="false" aria-label="Vind ik leuk">${I.heart}<span class="n">0</span><span class="lb-pop" aria-hidden="true">${I.heart}</span></button>
           <button class="lb-act talk" aria-expanded="false" aria-label="Reacties">${I.talk}<span class="n">0</span></button>
           <a class="lb-act dl" download aria-label="Foto opslaan">${I.down}<span class="lbl">Opslaan</span></a>
           <button class="lb-act share" aria-label="Deel deze foto">${I.share}<span class="lbl">Delen</span></button>
@@ -275,6 +288,7 @@
       me.hidden = !state.mine.has(key(p));
     }
     function paintHead() {
+      paintFavs();
       const s = $(".album-stats"); if (!s || !state.on) return;
       const l = Object.values(state.likes).reduce((a, b) => a + b, 0);
       const c = Object.values(state.comments).reduce((a, b) => a + b, 0);
@@ -450,6 +464,21 @@
       return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
     }
 
+    function photoRect(im) { // het beeldvak is groter dan de foto erin (object-fit: contain)
+      const B = im.getBoundingClientRect(), k = Math.min(B.width / im.getAttribute("width"), B.height / im.getAttribute("height"));
+      const w = im.getAttribute("width") * k, h = im.getAttribute("height") * k;
+      return { left: B.left + (B.width - w) / 2, top: B.top + (B.height - h) / 2, width: w, height: h };
+    }
+    // telefoon dwars: de foto vult het scherm, de knoppen gaan na een paar tellen weg en komen terug met een tik
+    const land = matchMedia("(orientation: landscape) and (max-height: 500px)");
+    let bareT;
+    function wake() {
+      clearTimeout(bareT); lb.classList.remove("bare");
+      if (land.matches) bareT = setTimeout(() => { if (land.matches && !panelMode && el.menu.hidden && ask.hidden) lb.classList.add("bare"); }, 2500);
+    }
+    land.addEventListener("change", wake);
+    lb.addEventListener("focusin", (e) => { if (e.target !== lb) wake(); });
+
     function open(i, instant = false, from = null) {
       lastFocus = document.activeElement;
       dismissReset(false);
@@ -463,6 +492,7 @@
       if (pref && window.innerWidth > 820 && (pref === "info" || state.on)) setPanel(pref, false); else setPanel(null, false);
       lastW = el.track.clientWidth;
       show(i, true);
+      wake();
       lb.focus({ preventScroll: true });
       const t = from || tiles.get(photos[i].id), im = t && $("img", t), real = imgs[i];
       if (!instant && !still() && im && im.complete && im.naturalWidth) {
@@ -481,26 +511,28 @@
     function close(fromPop = false) {
       if (lb.hidden || !lb.classList.contains("show")) return;
       zReset(false);
+      const t = tiles.get(photos[cur].id), real = imgs[cur];
+      let flew = false;
+      killFly();
+      if (t) t.scrollIntoView({ block: "nearest", behavior: "instant" }); // meteen, anders weet de foto niet waar hij heen moet
       lb.classList.remove("show");
       document.documentElement.classList.remove("lb-open");
       $$("body > :not(.lb)").forEach((x) => { x.inert = false; });
-      const t = tiles.get(photos[cur].id), real = imgs[cur];
-      killFly();
-      if (t) t.scrollIntoView({ block: "nearest", behavior: "instant" }); // meteen, anders weet de foto niet waar hij heen moet
       if (t && !still() && real.complete && real.naturalWidth && getComputedStyle(real).visibility !== "hidden") {
-        const big = real.getBoundingClientRect(), box = t.getBoundingClientRect();
+        const big = photoRect(real), box = t.getBoundingClientRect();
         if (big.width && box.bottom > 0 && box.top < innerHeight) {
-          t.style.visibility = "hidden";
+          t.style.visibility = "hidden"; flew = true;
           fly(real.currentSrc || real.src, big, box, false, () => { t.style.visibility = ""; });
           real.style.opacity = "0"; setTimeout(() => { real.style.opacity = ""; }, 250);
         }
       }
-      setTimeout(() => { lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
+      setTimeout(() => { if (lb.classList.contains("show")) return; lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
       el.menu.hidden = true;
       if (!fromPop && pushed) { pushed = false; history.go(panelPushed ? -2 : -1); }
       else if (!fromPop) history.replaceState(null, "", location.pathname + location.search);
       pushed = panelPushed = false;
       (t || lastFocus).focus({ preventScroll: true });
+      return flew;
     }
 
     function setPanel(mode, remember = true, fromPop = false) {
@@ -519,7 +551,7 @@
       el.list.hidden = !talk; el.note.hidden = !talk; el.form.hidden = !talk || !state.on;
       if (remember && window.innerWidth > 820) store.set("fa_panel", mode || "");
       if (talk) loadComments();
-      syncPanel();
+      syncPanel(); wake();
     }
 
     let loadSeq = 0;
@@ -537,16 +569,20 @@
     }
     el.note.addEventListener("click", (e) => { if (e.target.closest(".retry")) loadComments(); });
     function renderComments(list) {
-      el.list.innerHTML = list.map((c) => `<li><span class="avatar">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
-        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time>${c.mine ? ` <button type="button" class="del" data-id="${c.id}">Verwijder</button>` : ""}</div><p>${escHtml(c.text)}</p></div></li>`).join("");
+      el.list.innerHTML = commentsHtml(list);
       el.note.textContent = list.length ? "" : "Nog geen reacties. Wees de eerste!";
     }
+    function commentsHtml(list) {
+      return list.map((c) => `<li><span class="avatar">${escHtml(c.name.trim().charAt(0).toUpperCase())}</span>
+        <div><div class="who">${escHtml(c.name)}<time datetime="${new Date(c.created).toISOString()}">${timeAgo(c.created)}</time>${c.mine ? ` <button type="button" class="del" data-id="${c.id}">Verwijder</button>` : ""}</div><p>${escHtml(c.text)}</p></div></li>`).join("");
+    }
 
-    el.list.addEventListener("click", async (e) => {
+    async function removeComment(e, reload) {
       const b = e.target.closest(".del");
       if (!b || !confirm("Je reactie verwijderen?")) return;
-      try { await api(`/comments/${b.dataset.id}?client=${encodeURIComponent(clientId)}`, { method: "DELETE" }); await loadComments(); } catch (err) { toast(err.message); }
-    });
+      try { await api(`/comments/${b.dataset.id}?client=${encodeURIComponent(clientId)}`, { method: "DELETE" }); await reload(); loadStats(); } catch (err) { toast(err.message); }
+    }
+    el.list.addEventListener("click", (e) => removeComment(e, loadComments));
 
     const ask = $(".lb-ask", lb), askForm = $(".lb-ask-card", lb), panel = $(".lb-panel", lb);
     // vraag de browser de opslag (wie je bent) niet op te ruimen
@@ -693,32 +729,105 @@
     // iPhone/iPad: een download belandt in Bestanden; via het deelmenu kan het naar Foto's ("Bewaar afbeelding")
     const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const logDownload = (k) => api("/download", { method: "POST", body: { photo: k, client: clientId, name: store.get("fa_name") || "" } }).catch(() => {});
+    const fileName = (p) => `${A.dl}_${p.id}.jpg`;
+    const viaMenu = iOS && navigator.canShare;
+    const files = new Map(); // klaargezette bestanden: het deelmenu mag alleen vlak na een tik open
+    function fileOf(p) {
+      if (!files.has(p.id)) {
+        const f = fetch(src(p, "lg")).then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); }).then((b) => new File([b], fileName(p), { type: "image/jpeg" }));
+        f.catch(() => files.delete(p.id));
+        files.set(p.id, f);
+      }
+      return files.get(p.id);
+    }
+    // geeft true als de foto's bewaard zijn (of aan het downloaden)
+    async function savePhotos(ps) {
+      if (viaMenu) {
+        toast(ps.length > 1 ? "Foto's ophalen… kies daarna ‘Bewaar afbeeldingen’" : "Foto ophalen… kies daarna ‘Bewaar afbeelding’");
+        try {
+          const list = await Promise.all(ps.map(fileOf));
+          if (!navigator.canShare({ files: list })) throw new Error("kan niet delen");
+          await navigator.share({ files: list });
+          return true;
+        } catch (err) {
+          if (err && err.name === "AbortError") return false; // zelf geannuleerd
+          if (err && err.name === "NotAllowedError") { toast("Tik nog een keer op Opslaan"); return false; } // ophalen duurde te lang; nu staan ze klaar
+        }
+      }
+      for (const [n, p] of ps.entries()) {
+        if (n) await new Promise((r) => setTimeout(r, 400)); // de browser slaat downloads over die tegelijk komen
+        const a = document.createElement("a"); a.href = src(p, "lg"); a.download = fileName(p); document.body.append(a); a.click(); a.remove();
+      }
+      toast(ps.length > 1 ? "Foto's worden opgeslagen bij je downloads" : "Foto wordt opgeslagen bij je downloads");
+      return true;
+    }
     el.dl.addEventListener("click", async (e) => {
-      const log = state.on && DOWNLOADS, k = key(photos[cur]);
+      const log = state.on && DOWNLOADS, p = photos[cur];
       const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
-      const share = iOS && navigator.canShare;
-      if (log && !needName) logDownload(k);
-      if (!needName && !share) return toast("Foto wordt opgeslagen bij je downloads"); // gewone download via de link
+      if (!needName && !viaMenu) { if (log) logDownload(key(p)); return toast("Foto wordt opgeslagen bij je downloads"); } // gewone download via de link
       e.preventDefault();
-      const url = el.dl.href, name = el.dl.getAttribute("download");
-      if (needName) {
-        await askName();
-        if (share) return toast("Tik nu nog een keer op Opslaan");
-        logDownload(k);
-      }
-      const save = () => { const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); toast("Foto wordt opgeslagen bij je downloads"); };
-      if (!share) return save();
-      toast("Foto ophalen… kies daarna ‘Bewaar afbeelding’");
-      try {
-        const blob = await (await fetch(url)).blob();
-        const file = new File([blob], name, { type: "image/jpeg" });
-        if (!navigator.canShare({ files: [file] })) throw new Error("kan niet delen");
-        await navigator.share({ files: [file] });
-      } catch (err) {
-        if (err && err.name === "AbortError") return; // zelf geannuleerd
-        save();
-      }
+      if (viaMenu) fileOf(p).catch(() => {}); // alvast ophalen terwijl je je naam typt
+      if (needName) await askName();
+      if (await savePhotos([p]) && log) logDownload(key(p));
     });
+
+    /* einde van het album: jouw favorieten in één keer opslaan */
+    const favs = $("#favorieten");
+    const myPhotos = () => photos.filter((p) => state.mine.has(key(p)));
+    function paintFavs() {
+      if (!favs) return;
+      const ps = myPhotos(), k = ps.map((p) => p.id).join();
+      favs.hidden = !ps.length;
+      if (favs.dataset.k === k) return;
+      favs.dataset.k = k;
+      $("h2", favs).textContent = ps.length === 1 ? "Jouw favoriet" : `Jouw ${ps.length} favorieten`;
+      $(".fotos", favs).innerHTML = ps.map((p) => `<a href="#${escHtml(p.id)}" data-id="${escHtml(p.id)}"><img src="${src(p, "sm")}" alt="Foto ${photos.indexOf(p) + 1}" loading="lazy"></a>`).join("");
+      $("button span", favs).textContent = ps.length === 1 ? "Sla hem op" : `Sla ze alle ${ps.length} op`;
+    }
+    if (favs) {
+      $(".fotos", favs).addEventListener("click", (e) => {
+        const a = e.target.closest("a"); if (!a) return;
+        e.preventDefault(); open(photos.findIndex((p) => p.id === a.dataset.id));
+      });
+      const b = $("button", favs);
+      b.addEventListener("click", async () => {
+        const ps = myPhotos();
+        b.disabled = true;
+        const ok = await savePhotos(ps);
+        b.disabled = false;
+        if (ok && state.on && DOWNLOADS) for (const p of ps) await logDownload(key(p));
+      });
+      if (viaMenu && "IntersectionObserver" in window) new IntersectionObserver(([x]) => { if (x.isIntersecting) myPhotos().forEach((p) => fileOf(p).catch(() => {})); }).observe(b);
+    }
+
+    /* gastenboek: berichten bij het hele album (gewone reacties, met "gastenboek" als foto) */
+    const guest = $("#gastenboek");
+    if (guest && state.on && COMMENTS) {
+      const gKey = `${A.slug}/gastenboek`, list = $(".lb-comments", guest), note = $(".lb-note", guest), form = $("form", guest), f = form.elements;
+      const named = () => { const n = store.get("fa_name") || ""; f.name.value = n; f.name.hidden = !!n; form.classList.toggle("named", !!n); };
+      const load = async () => {
+        try {
+          const d = await api(`/comments?photo=${encodeURIComponent(gKey)}&client=${encodeURIComponent(clientId)}`);
+          list.innerHTML = commentsHtml(d.comments || []); note.textContent = "";
+        } catch (e) { note.innerHTML = `${escHtml(e.message)} <button type="button" class="retry">Opnieuw proberen</button>`; }
+      };
+      guest.hidden = false; named(); load();
+      form.addEventListener("focusin", named); // naam intussen bij een foto ingevuld
+      note.addEventListener("click", (e) => { if (e.target.closest(".retry")) load(); });
+      list.addEventListener("click", (e) => removeComment(e, load));
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const name = f.name.value.trim(), text = f.text.value.trim(), btn = $("button", form);
+        if (!name || !text) return;
+        btn.disabled = true;
+        try {
+          await api("/comments", { method: "POST", body: { photo: gKey, name, text, client: clientId, website: f.website.value } });
+          store.set("fa_name", name); f.text.value = ""; keepStorage(); named(); toast(`Dank je, ${name}!`);
+          await load(); loadStats();
+        } catch (e) { toast(e.message); }
+        btn.disabled = false;
+      });
+    }
     el.share.addEventListener("click", async () => {
       const url = A.url + `#${photos[cur].id}`;
       if (navigator.share) { try { await navigator.share({ title: A.title, url }); } catch (e) { /* geannuleerd */ } return; }
@@ -821,6 +930,7 @@
     // Via touch-events: die komen ook door terwijl de schuifbaan nog naloopt na het opzij vegen
     // (pointer-events hield de browser dan vast, waardoor knijpen vaak niet werkte).
     const fig = $(".lb-fig", lb);
+    let tapT;
     const T = { mode: null, x: 0, y: 0, sx: 0, sy: 0, t: 0, moved: false, start: null };
     const two = (ts) => ({ x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2, d: Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY) || 1 });
     function settle() { const i = indexAt(); if (i !== cur) show(i); el.track.scrollLeft = cur * step(); }
@@ -836,10 +946,11 @@
       lb.style.removeProperty("--dp");
     }
     function dismissOut() {
-      fig.style.transition = "transform .26s cubic-bezier(.4, 0, .8, .6)";
-      fig.style.transform = `translateY(${Math.round(innerHeight * 0.55)}px) scale(.72)`;
+      if (!close()) { // geen plek in beeld om naar terug te gaan: omlaag weg
+        fig.style.transition = "transform .26s cubic-bezier(.4, 0, .8, .6)";
+        fig.style.transform = `translateY(${Math.round(innerHeight * 0.55)}px) scale(.72)`;
+      }
       lb.style.setProperty("--dp", "1");
-      close();
       setTimeout(() => dismissReset(false), 300);
     }
     el.stage.addEventListener("touchstart", (e) => {
@@ -889,7 +1000,12 @@
         const dy = t.clientY - T.sy, v = dy / Math.max(1, Date.now() - T.t);
         if (dy > 110 || (v > 0.6 && dy > 40)) dismissOut(); else dismissReset(true);
       } else if (!T.moved && panelMode && narrow()) setPanel(null);
-      else if (!T.moved && e.target.closest(".lb-img")) tapAt(t.clientX, t.clientY);
+      else if (!T.moved) {
+        clearTimeout(tapT);
+        // enkele tik (geen dubbeltik) met de telefoon dwars: knoppen weg of terug
+        if (!(e.target.closest(".lb-img") && tapAt(t.clientX, t.clientY)) && land.matches)
+          tapT = setTimeout(() => { if (lb.classList.contains("bare")) wake(); else { clearTimeout(bareT); lb.classList.add("bare"); } }, 330);
+      }
       T.mode = null;
     });
     el.stage.addEventListener("touchcancel", () => {
