@@ -290,6 +290,8 @@ ICON = {
 
 
 def page(site, *, title, description, og_image, url, root, body_class, body, data_json, manifest=None, script="app.js"):
+    # eigen uiterlijk van een tweede site: een stijlbestand uit de map assets/ van die site
+    stijl = f'\n<link rel="stylesheet" href="{root}assets/{site["stijl"]}?v={site["_v"]}">' if site.get("stijl") else ""
     full_title = f"{title} · {site['title']}" if title != site["title"] else f"{site['title']} · {site['owner']}"
     return f"""<!doctype html>
 <html lang="nl">
@@ -299,7 +301,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <title>{esc(full_title)}</title>
 <meta name="description" content="{esc(description)}">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="{site['_paper']}">
+<meta name="theme-color" content="{site.get('kleur', site['_paper'])}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{esc(site['title'])} · {esc(site['owner'])}">
 <meta property="og:title" content="{esc(title)}">
@@ -317,7 +319,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preload" href="{root}assets/gilda-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{root}assets/redhat-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{root}assets/style.css?v={site['_v']}">
+<link rel="stylesheet" href="{root}assets/style.css?v={site['_v']}">{stijl}
 </head>
 <body class="{body_class}">
 {body}
@@ -693,7 +695,7 @@ def write_pwa(site, base):
     save_json(OUT / "manifest.webmanifest", {
         "id": "./", "name": f"{site['title']} · {site['owner']}", "short_name": site["title"], "lang": "nl",
         "start_url": "./", "scope": "./", "display": "standalone",
-        "background_color": site["_paper"], "theme_color": site["_paper"], "icons": icons})
+        "background_color": site.get("kleur", site["_paper"]), "theme_color": site.get("kleur", site["_paper"]), "icons": icons})
     d = OUT / "beheer"
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "manifest.webmanifest", {
@@ -701,7 +703,7 @@ def write_pwa(site, base):
         # start op de beheerpagina: een nieuw geïnstalleerde app moet eerst kunnen koppelen;
         # gekoppeld stuurt beheer.js bij het opstarten zelf door naar de albums
         "start_url": "./", "scope": "../", "display": "standalone",
-        "background_color": site["_paper"], "theme_color": site["_paper"],
+        "background_color": site.get("kleur", site["_paper"]), "theme_color": site.get("kleur", site["_paper"]),
         "icons": [{**i, "src": "../" + i["src"]} for i in icons]})
     body = f"""{header(site, "../", back=True)}
 <main class="wrap owner">
