@@ -673,12 +673,6 @@
         e.preventDefault(); open(photos.findIndex((p) => p.id === a.dataset.id), false, a);
       }));
     }
-    // einde van het album: de zon gaat één keer onder zodra het slot goed in beeld is
-    const end = $(".album-end");
-    if (end && "IntersectionObserver" in window) {
-      const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { end.classList.add("set"); io.disconnect(); } }, { threshold: .6 });
-      io.observe(end);
-    } else if (end) end.classList.add("set");
     $(".lb-pclose", lb).addEventListener("click", () => setPanel(null));
     // pijlen/toetsen: soepel naar de volgende foto schuiven (snel achter elkaar klikken telt op)
     let want = null, wantT = 0;
