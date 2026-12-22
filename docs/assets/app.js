@@ -16,6 +16,15 @@
   addEventListener("keydown", (e) => { if (e.key === "Tab") document.documentElement.classList.add("kbd"); }, true);
   addEventListener("pointerdown", () => document.documentElement.classList.remove("kbd"), true);
 
+  // foto's in het raster verschijnen zacht zodra ze binnen zijn; het vlak heeft tot dan de kleur van de foto.
+  // Wat al geladen is, krijgt "ok" in dezelfde stap als "js": dan knippert er niets.
+  document.documentElement.classList.add("js");
+  document.querySelectorAll(".tile img").forEach((im) => {
+    const ok = () => im.classList.add("ok"), mis = () => im.parentElement.classList.add("mis");
+    if (im.complete) (im.naturalWidth ? ok() : mis());
+    else { im.addEventListener("load", ok, { once: true }); im.addEventListener("error", mis, { once: true }); }
+  });
+
   const clientId = (() => {
     let id = store.get("fa_client");
     if (!id) {
@@ -58,6 +67,12 @@
     toastT = setTimeout(() => t.classList.remove("show"), 4000);
   }
   const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // "16mm F1.4 DC DN | Contemporary 017" → "Sigma 16mm f/1.4"; "105.0 mm" → "105 mm"
+  const niceLens = (s) => {
+    const sigma = /\b(DC|DG)\b|\| (Contemporary|Art|Sports)/.test(s);
+    const t = s.split(" | ")[0].replace(/\b(DC|DG|DN|HSM|OS)\b/g, "").replace(/\bF(\d)/, "f/$1").replace(/\.0 mm\b/, " mm").replace(/\s+/g, " ").trim();
+    return sigma && !/sigma/i.test(t) ? `Sigma ${t}` : t;
+  };
   const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
 
   function timeAgo(ts) {
@@ -110,6 +125,7 @@
       });
       if (sub) sub.textContent = term || cat ? `${plural(shown, "album", "albums")} gevonden` : subText;
       $("#empty").hidden = shown > 0;
+      if (!shown) $("#empty p").textContent = term ? `Niets gevonden voor “${q.value.trim()}”. Staat het goed gespeld?` : "Geen albums gevonden.";
     }
     chips.forEach((ch) => ch.addEventListener("click", () => {
       cat = ch.dataset.cat;
@@ -193,7 +209,7 @@
           <h2 id="lb-ask-h">Hoe heet je?</h2>
           <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam${COMMENTS ? "; bij een reactie zien anderen hem ook" : ""}. Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Opslaan</button></div>
+          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Klaar</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -228,7 +244,10 @@
           if (im.dataset.s === "sm") {
             const big = new Image();
             big.onload = () => { if (im.dataset.s === "lg-wait") { im.src = big.src; im.dataset.s = "lg"; } };
-            if (!d) big.onerror = () => toast("Deze foto laadt niet. Heb je verbinding?");
+            big.onerror = () => {
+              if (im.dataset.s === "lg-wait") im.dataset.s = "sm"; // bij terugbladeren opnieuw proberen
+              if (j === cur) toast("Deze foto laadt niet. Heb je verbinding?");
+            };
             big.src = src(p, "lg");
             im.dataset.s = "lg-wait";
           }
@@ -317,13 +336,20 @@
       el.form.elements.name.hidden = !!name; // naam wijzigen kan via de regel hierboven, niet per ongeluk in het formulier
       el.form.classList.toggle("named", !!name); // dan staat Plaatsen naast het tekstvak (blijft boven het toetsenbord)
     }
+    // een teller die op dezelfde foto omhoog gaat, wipt even op: je ziet dat het gelukt is
+    function count(b, v, k) {
+      const n = $(".n", b), old = +n.textContent || 0;
+      n.textContent = v || "";
+      if (b._k === k && v > old) { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
+      b._k = k;
+    }
     function paintActions() {
       const p = photos[cur]; if (!p) return;
       const k = key(p);
       paintWho(); paintMe();
       el.like.setAttribute("aria-pressed", String(state.mine.has(k)));
-      $(".n", el.like).textContent = state.likes[k] || "";
-      $(".n", el.talk).textContent = state.comments[k] || "";
+      count(el.like, state.likes[k], k);
+      count(el.talk, state.comments[k], k);
       el.like.setAttribute("aria-label", `Vind ik leuk, ${state.likes[k] || 0}`);
       el.talk.setAttribute("aria-label", `Reacties, ${state.comments[k] || 0}`);
     }
@@ -340,6 +366,7 @@
     }
 
     function show(i, jump = false) {
+      if (flyer && i !== cur) killFly();
       cur = Math.max(0, Math.min(photos.length - 1, i));
       if (Z.img && Z.img !== imgs[cur]) zReset(false);
       if (jump) el.track.scrollLeft = cur * step();
@@ -359,7 +386,7 @@
         const lvl = (p.sp.niveau || "").toLowerCase();
         const kind = { geslacht: "Geslacht", soortgroep: "Soortgroep", familie: "Familie", orde: "Orde", sectie: "Sectie", groep: "Groep" }[lvl] || "Soort";
         const how = p.sp.bron === "iNaturalist"
-          ? (p.sp.zeker ? "bevestigd op iNaturalist" : "nog niet bevestigd op iNaturalist")
+          ? (p.sp.zeker ? "naam bevestigd door kenners op iNaturalist" : "naam nog niet bevestigd door kenners")
           : `${p.sp.zeker ? "zeker" : "onzeker"} gedetermineerd op waarneming.nl`;
         const sci = p.sp.sci.replace(/\s+sl,?\s*incl\..*$/i, " s.l.");
         spBox.innerHTML = `<b>${escHtml(spName(p.sp))}</b>` +
@@ -378,7 +405,7 @@
         const d = new Date(p.taken);
         ex.push(`<b>${d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, ${d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</b>`);
       }
-      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(p.lens) : ""}</span>`);
+      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(niceLens(p.lens)) : ""}</span>`);
       if (SITE.camera !== false && p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
       el.exif.innerHTML = ex.join("");
       paintActions();
@@ -392,7 +419,38 @@
       requestAnimationFrame(() => { if (panelMode) lb.style.setProperty("--ph", `${panel.offsetHeight}px`); });
     }
 
-    function open(i, instant = false) {
+    // de foto groeit uit zijn tegel en gaat bij sluiten terug; niet bij "verminder beweging"
+    const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let flyer = null;
+    const killFly = () => { if (flyer) { flyer._done(); flyer = null; } };
+    // transform + bijsnijding waarmee een w×h-beeld precies op rechthoek r ligt, zoals een tegel (object-fit: cover)
+    function onRect(r, w, h) {
+      const s = Math.max(r.width / w, r.height / h);
+      return [`translate(${r.left - (w * s - r.width) / 2}px, ${r.top - (h * s - r.height) / 2}px) scale(${s})`,
+        `inset(${(h - r.height / s) / 2}px ${(w - r.width / s) / 2}px)`];
+    }
+    function fly(srcUrl, big, small, grow, done) {
+      killFly();
+      const f = flyer = new Image(); f.className = "flyer"; f.alt = ""; f.src = srcUrl;
+      f.style.width = `${big.width}px`; f.style.height = `${big.height}px`;
+      const full = [`translate(${big.left}px, ${big.top}px)`, "inset(0px 0px)"], tile = onRect(small, big.width, big.height);
+      const [a, b] = grow ? [tile, full] : [full, tile];
+      f.style.transition = "none"; f.style.transform = a[0]; f.style.clipPath = a[1];
+      document.body.append(f); f.getBoundingClientRect();
+      f.style.transition = ""; f.style.transform = b[0]; f.style.clipPath = b[1];
+      let t;
+      f._done = () => { clearTimeout(t); f.remove(); done(); };
+      t = setTimeout(() => flyer === f && killFly(), 600); // transitionend komt niet altijd (tab verborgen)
+      f.addEventListener("transitionend", (e) => { if (e.propertyName === "transform" && flyer === f) killFly(); });
+    }
+    // waar de foto in de weergave komt te staan: passend in de schuifbaan, in het midden
+    function stageRect(ar) {
+      const r = el.track.getBoundingClientRect();
+      const w = Math.min(r.width, r.height * ar), h = w / ar;
+      return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+    }
+
+    function open(i, instant = false, from = null) {
       lastFocus = document.activeElement;
       dismissReset(false);
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
@@ -406,6 +464,19 @@
       lastW = el.track.clientWidth;
       show(i, true);
       lb.focus({ preventScroll: true });
+      const t = from || tiles.get(photos[i].id), im = t && $("img", t), real = imgs[i];
+      if (!instant && !still() && im && im.complete && im.naturalWidth) {
+        const box = t.getBoundingClientRect();
+        if (box.bottom > 0 && box.top < innerHeight) {
+          real.style.opacity = "0"; t.style.visibility = "hidden";
+          fly(im.currentSrc || im.src, stageRect(im.naturalWidth / im.naturalHeight), box, true, () => {
+            t.style.visibility = "";
+            // de grote foto overnemen zodra die er is (anders even de kleine laten staan)
+            const reveal = () => { real.style.opacity = ""; };
+            if (real.complete && real.naturalWidth) reveal(); else { real.addEventListener("load", reveal, { once: true }); setTimeout(reveal, 3000); }
+          });
+        }
+      }
     }
     function close(fromPop = false) {
       if (lb.hidden || !lb.classList.contains("show")) return;
@@ -413,13 +484,23 @@
       lb.classList.remove("show");
       document.documentElement.classList.remove("lb-open");
       $$("body > :not(.lb)").forEach((x) => { x.inert = false; });
-      const t = tiles.get(photos[cur].id);
+      const t = tiles.get(photos[cur].id), real = imgs[cur];
+      killFly();
+      if (t) t.scrollIntoView({ block: "nearest", behavior: "instant" }); // meteen, anders weet de foto niet waar hij heen moet
+      if (t && !still() && real.complete && real.naturalWidth && getComputedStyle(real).visibility !== "hidden") {
+        const big = real.getBoundingClientRect(), box = t.getBoundingClientRect();
+        if (big.width && box.bottom > 0 && box.top < innerHeight) {
+          t.style.visibility = "hidden";
+          fly(real.currentSrc || real.src, big, box, false, () => { t.style.visibility = ""; });
+          real.style.opacity = "0"; setTimeout(() => { real.style.opacity = ""; }, 250);
+        }
+      }
       setTimeout(() => { lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
       el.menu.hidden = true;
       if (!fromPop && pushed) { pushed = false; history.go(panelPushed ? -2 : -1); }
       else if (!fromPop) history.replaceState(null, "", location.pathname + location.search);
       pushed = panelPushed = false;
-      if (t) { t.scrollIntoView({ block: "nearest" }); (t || lastFocus).focus({ preventScroll: true }); }
+      (t || lastFocus).focus({ preventScroll: true });
     }
 
     function setPanel(mode, remember = true, fromPop = false) {
@@ -533,6 +614,8 @@
         f.text.value = "";
         keepStorage();
         await loadComments();
+        const mine = [...el.list.children].reverse().find((li) => li.querySelector(".del"));
+        if (mine) mine.classList.add("nieuw");
         loadStats();
         el.list.lastElementChild && el.list.lastElementChild.scrollIntoView({ block: "nearest", behavior: "smooth" });
       } catch (e) { toast(e.message); }
@@ -545,6 +628,26 @@
       e.preventDefault(); open(photos.findIndex((p) => p.id === id));
     }));
     $(".lb-close", lb).addEventListener("click", () => close());
+    lb.addEventListener("pointerdown", killFly);
+
+    // veldgids: "22 soorten" klapt de lijst open; een soort aantikken opent die foto
+    const spLink = $(".sp-link"), gids = $("#veldgids");
+    if (spLink && gids) {
+      spLink.addEventListener("click", () => {
+        gids.hidden = !gids.hidden;
+        spLink.setAttribute("aria-expanded", String(!gids.hidden));
+      });
+      $$("a[data-id]", gids).forEach((a) => a.addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault(); open(photos.findIndex((p) => p.id === a.dataset.id), false, a);
+      }));
+    }
+    // einde van het album: de zon gaat één keer onder zodra het slot goed in beeld is
+    const end = $(".album-end");
+    if (end && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { end.classList.add("set"); io.disconnect(); } }, { threshold: .6 });
+      io.observe(end);
+    } else if (end) end.classList.add("set");
     $(".lb-pclose", lb).addEventListener("click", () => setPanel(null));
     // pijlen/toetsen: soepel naar de volgende foto schuiven (snel achter elkaar klikken telt op)
     let want = null, wantT = 0;

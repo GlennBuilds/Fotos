@@ -246,6 +246,20 @@
   }
   const bodyHtml = (d, m) => (tab === "foto" ? perPhotoHtml(d, m) : tab === "persoon" ? perPersonHtml(d, m) : timelineHtml(d, m));
 
+  // likes en reacties per dag, laatste twee weken: in één blik hoe een nieuw album aankomt
+  function strip(d) {
+    const day = (ts) => { const x = new Date(ts); x.setHours(0, 0, 0, 0); return x.getTime(); };
+    const today = day(Date.now()), n = Array(14).fill(0), dates = n.map((_, i) => { const x = new Date(today); x.setDate(x.getDate() - 13 + i); return x; });
+    const idx = new Map(dates.map((x, i) => [x.getTime(), i]));
+    [...d.likes, ...(SITE.reacties !== false ? d.comments : [])].forEach((x) => { const i = idx.get(day(x.created)); if (i !== undefined) n[i]++; });
+    const max = Math.max(...n);
+    if (!max) return "";
+    const wd = new Intl.DateTimeFormat("nl-NL", { weekday: "short" }), dm = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" });
+    const label = n.map((v, i) => v && `${dm.format(dates[i])}: ${v}`).filter(Boolean).join(", ");
+    return `<div class="tl-strip" role="img" aria-label="Likes${SITE.reacties !== false ? " en reacties" : ""} per dag, laatste twee weken. ${esc(label)}">` +
+      n.map((v, i) => `<span${i === 13 ? ' class="vandaag"' : ""}><b>${v || ""}</b><i style="--v:${v / max}"></i><small>${i === 13 ? "nu" : wd.format(dates[i]).slice(0, 2)}</small></span>`).join("") + "</div>";
+  }
+
   async function renderDash() {
     const box = $("#dash");
     if (!token) { box.hidden = true; return; }
@@ -257,6 +271,7 @@
       box.innerHTML = `<div class="segmented tl-tabs" role="group" aria-label="Weergave">
           ${Object.entries(TABS).map(([k, v]) => `<button class="chip" type="button" data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
         <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? ` · ${plural(d.comments.length, "reactie", "reacties")}` : ""}${d.downloads ? ` · ${plural(d.downloads.length, "download", "downloads")}` : ""}</p>
+        ${strip(d)}
         <div id="tl-body">${bodyHtml(d, m)}</div>`;
       box.querySelectorAll(".tl-tabs .chip").forEach((b) => b.addEventListener("click", () => {
         tab = b.dataset.tab; store.set("fa_beheer_tab", tab);
