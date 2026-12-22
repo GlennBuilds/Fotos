@@ -86,11 +86,6 @@
 
   /* ------------------------------------------------------------ home */
   function initHome() {
-    const top = $(".topbar"), hero = $(".hero"), heroText = hero && $(".hero-text", hero);
-    // vast worden zodra de herotekst onder de menubalk komt (anders staat witte tekst over witte tekst)
-    const solid = () => top && top.classList.toggle("solid", !heroText || heroText.getBoundingClientRect().top < top.offsetHeight + 8);
-    solid();
-    window.addEventListener("scroll", solid, { passive: true });
     const chips = $$(".chip");
     const q = $("#search");
     const cards = $$(".card[data-cat]");
@@ -113,7 +108,7 @@
           hit.hidden = !hits.length;
           if (hits.length) {
             const names = [...new Set(hits.map((x) => x[2]))];
-            hit.textContent = `${plural(hits.length, "foto", "foto's")} · ${names.length === 1 ? names[0] : plural(names.length, "soort", "soorten")}`;
+            hit.textContent = `${plural(hits.length, "foto", "foto's")}: ${names.length === 1 ? names[0] : plural(names.length, "soort", "soorten")}`;
           }
         }
         c.setAttribute("href", hits.length ? `${c.dataset.href}#${hits[0][1]}` : c.dataset.href);
@@ -345,8 +340,8 @@
     function paintMe() {
       const box = $(".lb-me", lb), name = store.get("fa_name");
       box.hidden = !state.on;
-      box.innerHTML = name ? `Je naam: ${escHtml(name)} · <button type="button">Wijzig</button>`
-        : `Nog geen naam · <button type="button">Naam invullen</button>`;
+      box.innerHTML = name ? `Je naam: ${escHtml(name)} <button type="button">Wijzig</button>`
+        : `Nog geen naam <button type="button">Naam invullen</button>`;
       el.form.elements.name.hidden = !!name; // naam wijzigen kan via de regel hierboven, niet per ongeluk in het formulier
       el.form.classList.toggle("named", !!name); // dan staat Plaatsen naast het tekstvak (blijft boven het toetsenbord)
     }
@@ -391,7 +386,7 @@
         const dateTxt = t ? t.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : A.title;
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
         $(".lb-title", lb).innerHTML = p.sp
-          ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? " · " + timeTxt : ""}</small>`
+          ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? ", " + timeTxt : ""}</small>`
           : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
       const spBox = $(".lb-species", lb);
@@ -405,7 +400,7 @@
         const sci = p.sp.sci.replace(/\s+sl,?\s*incl\..*$/i, " s.l.");
         spBox.innerHTML = `<b>${escHtml(spName(p.sp))}</b>` +
           (p.sp.nl ? `<i>${escHtml(sci)}</i>` : "") +
-          `<span>${kind} · ${how}` +
+          `<span>${kind}, ${how}` +
           (p.sp.via ? (photos.some((x) => x.id === p.sp.via) ? ` (via <a class="via" href="#${escHtml(p.sp.via)}">een andere foto van deze vondst</a>)` : " (via een andere foto van deze vondst)") : "") + `</span>` +
           (p.sp.url ? `<a href="${escHtml(p.sp.url)}" target="_blank" rel="noopener">Over deze soort op waarneming.nl</a>` : "");
       }
@@ -419,8 +414,8 @@
         const d = new Date(p.taken);
         ex.push(`<b>${d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, ${d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</b>`);
       }
-      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? " · " + escHtml(niceLens(p.lens)) : ""}</span>`);
-      if (SITE.camera !== false && p.settings) ex.push(`<span>${escHtml(p.settings)}</span>`);
+      if (SITE.camera !== false && p.camera) ex.push(`<span>${escHtml(p.camera)}${p.lens ? ", " + escHtml(niceLens(p.lens)) : ""}</span>`);
+      if (SITE.camera !== false && p.settings) ex.push(`<span>${escHtml(p.settings.replace(/ · /g, ", "))}</span>`);
       el.exif.innerHTML = ex.join("");
       paintActions();
       const hash = `#${p.id}`;
