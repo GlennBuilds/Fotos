@@ -15,6 +15,7 @@ import datetime as dt
 import html
 import json
 import math
+import math
 import re
 import shutil
 import subprocess
@@ -289,7 +290,8 @@ ICON = {
 }
 
 
-def page(site, *, title, description, og_image, url, root, body_class, body, data_json, manifest=None, script="app.js"):
+def page(site, *, title, description, og_image, url, root, body_class, body, data_json, manifest=None, script="app.js", pal=None):
+    pal = pal or site["_pal"]
     full_title = f"{title} · {site['title']}" if title != site["title"] else f"{site['title']} · {site['owner']}"
     return f"""<!doctype html>
 <html lang="nl">
@@ -299,7 +301,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <title>{esc(full_title)}</title>
 <meta name="description" content="{esc(description)}">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#f3ece0">
+<meta name="theme-color" content="{pal['veld']}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{esc(site['title'])} · {esc(site['owner'])}">
 <meta property="og:title" content="{esc(title)}">
@@ -316,6 +318,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 <meta name="apple-mobile-web-app-title" content="{esc(site['title'])}">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="{root}assets/style.css?v={site['_v']}">
+<style>:root{{{";".join(f"--{k}:{v}" for k, v in pal.items())}}}</style>
 </head>
 <body class="{body_class}">
 {body}
@@ -440,6 +443,8 @@ def build():
         (OUT / "robots.txt").write_text("User-agent: *\nDisallow: /\n")
         (OUT / "_headers").write_text("/*\n  X-Robots-Tag: noindex, nofollow\n")
 
+    # homepage, beheer en 404 kleuren mee met het nieuwste album
+    site["_pal"] = palette(albums[0]["slug"], albums[0]["cover_p"]["id"]) if albums else palette("", "")
     # album pages
     live = set()
     for i, a in enumerate(albums):
@@ -463,6 +468,54 @@ def build():
               | ({f"{x['slug']}/gastenboek": "Gastenboek" for x in albums} if gastenboek(site) else {}))
     write_404(site, base)
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
+
+
+def oklch_hex(L, C, H):
+    """OKLCH naar #rrggbb: gelijke L oogt even licht bij elke kleur, dus het contrast klopt altijd."""
+    a, b = C * math.cos(math.radians(H)), C * math.sin(math.radians(H))
+    l, m, s = (L + .3963377774 * a + .2158037573 * b) ** 3, (L - .1055613458 * a - .0638541728 * b) ** 3, (L - .0894841775 * a - 1.291485548 * b) ** 3
+    rgb = (4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s)
+    return "#" + "".join("%02x" % round(255 * (12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055)) for c in (min(1, max(0, x)) for x in rgb))
+
+
+def hue_of(f):
+    """De kleur (0-360) die in een foto het sterkst aanwezig is: felle vlekken tellen zwaarder dan grijs."""
+    from PIL import Image
+    lin = [c / 255 / 12.92 if c / 255 <= .04045 else ((c / 255 + .055) / 1.055) ** 2.4 for c in range(256)]
+    bins = [0.0] * 36
+    with Image.open(f) as im:
+        px = im.convert("RGB").resize((60, 60)).tobytes()
+    for i in range(0, len(px), 3):
+        r, g, b = lin[px[i]], lin[px[i + 1]], lin[px[i + 2]]
+        l, m, s = ((.4122214708 * r + .5363325363 * g + .0514459929 * b) ** (1 / 3), (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** (1 / 3),
+                   (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** (1 / 3))
+        x, y = 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s
+        bins[int(math.degrees(math.atan2(y, x)) % 360 // 10) % 36] += math.hypot(x, y)
+    best = max(range(36), key=lambda i: bins[i - 1] + 2 * bins[i] + bins[(i + 1) % 36])
+    return best * 10 + 5
+
+
+_pals = {}
+
+
+def palette(slug, pid):
+    """Kleuren van een pagina, afgeleid van de omslagfoto: het album kleurt mee met zijn foto's."""
+    f = OUT / "img" / slug / f"{pid}-sm.jpg"
+    if str(f) not in _pals:
+        try:
+            h = hue_of(f)
+        except OSError:
+            h = 135
+        if 260 <= h < 340:
+            h = 255  # paars wordt leiblauw
+        # g = ondergrond en tekst: altijd dezelfde warme steenkleur; c = titelvlak, links en naamrondjes: de foto
+        g, c = (lambda L, C: oklch_hex(L, C, 90)), (lambda L, C: oklch_hex(L, C, h))
+        ink, dark = g(.25, .02), g(.19, .012)
+        rgb = lambda x: ", ".join(str(int(x[i:i + 2], 16)) for i in (1, 3, 5))
+        _pals[str(f)] = {"paper": g(.925, .013), "sheet": g(.972, .007), "paper-2": g(.885, .017), "sand": g(.83, .026), "ink": ink, "ink-2": g(.42, .024), "ink-3": g(.47, .024),
+                         "line": g(.6, .028), "bos": c(.85, .055), "bos-ink": c(.37, .08), "water": c(.4, .09), "dark": dark, "dark-ink": g(.95, .01),
+                         "veld": c(.38, .078), "veld-ink": c(.96, .022), "veld-2": c(.86, .045), "ink-rgb": rgb(ink), "dark-rgb": rgb(dark)}
+    return _pals[str(f)]
 
 
 _tints = {}
@@ -514,9 +567,7 @@ def write_home(site, base, albums):
     if albums:
         h = albums[0]
         c = h["cover_p"]
-        meta = "\u00a0· ".join(f"<span>{esc(x)}</span>" for x in [h["date_label"], fotos(len(h['photos']))] if x)  # puntje blijft aan het vorige woord
-        if h.get("place"):
-            meta = f"<i>{esc(h['place'])}</i>\u00a0· {meta}"
+        meta = ", ".join(f"<span>{esc(x)}</span>" for x in [h.get("place"), h["date_label"]] if x)
         body.append(f"""<section class="hero">
   <a class="hero-link" href="album/{h['slug']}/" aria-label="Bekijk album {esc(h['title'])}">
     <img src="img/{h['slug']}/{c['id']}-lg.jpg" alt="" width="{c['w']}" height="{c['h']}" fetchpriority="high" style="background:{tint(h['slug'], c['id'])}">
@@ -524,7 +575,7 @@ def write_home(site, base, albums):
     <div class="wrap hero-text">
       <h1>{esc(h['title'])}</h1>
       <p class="hero-meta">{meta}</p>
-      <span class="cta">Bekijk album {ICON['chevr']}</span>
+      <span class="cta">Bekijk de {fotos(len(h['photos']))}</span>
     </div>
   </a>
 </section>""")
@@ -542,7 +593,7 @@ def write_home(site, base, albums):
   <div class="home-head">
     <div>
       <h2 class="large-title">Albums</h2>
-      <p class="subtitle">{len(albums)} album{'s' if len(albums) != 1 else ''} · {fotos(total)}</p>
+      <p class="subtitle">{len(albums)} album{'s' if len(albums) != 1 else ''}, {fotos(total)}</p>
     </div>
     {yearnav}
   </div>
@@ -557,7 +608,7 @@ def write_home(site, base, albums):
         cards = "\n".join(card(a, root) for a in ys)
         # het nieuwste jaar groot, oudere jaren als korte lijst: met veel albums blijft de pagina te overzien
         body.append(f"""  <section class="year{' compact' if y != years[0] else ''}" id="jaar-{y}">
-    <h2 class="year-h"><span>{y}</span><small>{len(ys)} album{'s' if len(ys) != 1 else ''}</small></h2>
+    <h2 class="year-h">{y}</h2>
     <div class="cards">{cards}</div>
   </section>""")
     if len(albums) != 1:
@@ -618,9 +669,10 @@ def write_album(site, base, a, newer, older):
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
     oud = leeftijd(dt.date.fromisoformat(site["geboren"]), a["first"]) if site.get("geboren") else None
-    # één gewone regel (plek · datum · aantallen), zoals op de omslag van de homepage
-    facts = [f'<i>{esc(a["place"])}</i>' if a.get("place") else "", f'<span>{esc(a["date_label"])}</span>',
-             f"<span>{oud}</span>" if oud else "", f"<span>{fotos(len(photos))}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
+    # twee gewone regels: waar en wanneer, en wat erin zit
+    van = "" if site.get("afzender") is False else f' van {esc(site["owner"].split(" ")[0])}'
+    waar = ", ".join(f"<span>{esc(x)}</span>" for x in [a.get("place"), a["date_label"], oud] if x)
+    facts = [f"<span>{fotos(len(photos))}{van}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
     # veldgids: elke soort één keer, met de eerste foto ervan; tik = die foto groot
     gids = {}
     for p in photos:
@@ -635,7 +687,7 @@ def write_album(site, base, a, newer, older):
                 f'<span><b>{esc(name[:1].upper() + name[1:])}</b>{sci}</span><small>{fotos(n)}</small></a></li>')
     veldgids = ('<section id="veldgids" class="veldgids" hidden><h2>Soorten in dit album</h2><ul>'
                 + "".join(gids_row(*g) for g in rows) + "</ul></section>") if rows else ""
-    facts = "\u00a0· ".join(x for x in facts if x)
+    facts = f"{waar}<br>" + ", ".join(x for x in facts if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
     # einde van het album; app.js vult ze en laat ze pas zien als er iets te tonen is
@@ -654,13 +706,11 @@ def write_album(site, base, a, newer, older):
     alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older else ""
     # afsluiting: de zon van het logo gaat onder (app.js zet "set" zodra dit in beeld komt)
     end = (f'<section class="album-end">{ZON}<p>Dat waren alle {fotos(len(photos))}</p>'
-           f'<div class="end-actions">{share}{alle}</div><p class="tot">Tot het volgende album</p></section>') if share or alle else ""
-    by = "" if site.get("afzender") is False else f'<p class="by">Foto\'s van {esc(site["owner"].split(" ")[0])}</p>'
+           f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
     body = f"""{header(site, root, back=bool(newer or older), title=a["title"])}
 <main class="wrap album">
   <header class="album-head">
     <h1>{esc(a['title'])}</h1>
-    {by}
     <p class="facts">{facts}</p>
     {desc}
     <p class="album-stats" hidden></p>
@@ -679,9 +729,9 @@ def write_album(site, base, a, newer, older):
         "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
         "dl": f"{a['first'].isoformat()}_{re.sub(r'[^A-Za-z0-9]+', '', a['title'].title())}",
     }
-    descr = " · ".join(x for x in [a.get("place"), a["date_label"], fotos(len(photos))] if x)
+    descr = ", ".join(x for x in [a.get("place"), a["date_label"], fotos(len(photos))] if x)
     out = page(site, title=a["title"], description=descr, og_image=f"{base}img/{slug}/og.jpg", url=url, root=root,
-               body_class="page-album", body=body, data_json=json_for_script(data))
+               pal=palette(slug, a["cover_p"]["id"]), body_class="page-album", body=body, data_json=json_for_script(data))
     d = OUT / "album" / slug
     d.mkdir(parents=True, exist_ok=True)
     (d / "index.html").write_text(out, "utf-8")
@@ -693,7 +743,7 @@ def write_pwa(site, base):
     save_json(OUT / "manifest.webmanifest", {
         "id": "./", "name": f"{site['title']} · {site['owner']}", "short_name": site["title"], "lang": "nl",
         "start_url": "./", "scope": "./", "display": "standalone",
-        "background_color": "#f3ece0", "theme_color": "#f3ece0", "icons": icons})
+        "background_color": site["_pal"]["paper"], "theme_color": site["_pal"]["veld"], "icons": icons})
     d = OUT / "beheer"
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "manifest.webmanifest", {
@@ -701,7 +751,7 @@ def write_pwa(site, base):
         # start op de beheerpagina: een nieuw geïnstalleerde app moet eerst kunnen koppelen;
         # gekoppeld stuurt beheer.js bij het opstarten zelf door naar de albums
         "start_url": "./", "scope": "../", "display": "standalone",
-        "background_color": "#ebe2d3", "theme_color": "#ebe2d3",
+        "background_color": site["_pal"]["paper"], "theme_color": site["_pal"]["veld"],
         "icons": [{**i, "src": "../" + i["src"]} for i in icons]})
     body = f"""{header(site, "../", back=True)}
 <main class="wrap owner">

@@ -186,12 +186,12 @@
         const dls = p.downloads.sort((a, b) => a.created - b.created);
         const albums = [...new Set([...likes, ...p.comments, ...dls].map((x) => m.titles[x.album] || x.album))];
         const sum = [likes.length ? `${plural(likes.length, "foto", "foto's")} leuk` : "", p.comments.length ? plural(p.comments.length, "reactie", "reacties") : "",
-          dls.length ? `${plural(dls.length, "download", "downloads")}` : "", albums.join(", ")].filter(Boolean).join(" · ");
+          dls.length ? `${plural(dls.length, "download", "downloads")}` : "", albums.join(", ")].filter(Boolean).join(", ");
         const t1 = timeFmt.format(p.first), t2 = timeFmt.format(p.last);
         const nieuw = [...likes, ...p.comments, ...dls].some((x) => isNew(x.created));
         const thumbs = likes.length ? `<div class="tl-thumbs">${likes.map((l, i) => thumb(l.photo, m, i >= MAX ? " hide" : "")).join("")}${likes.length > MAX ? `<button class="tl-more" type="button">+${likes.length - MAX}</button>` : ""}</div>` : "";
-        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)} · ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small><button type="button" class="del" data-hide="${c.id}">Verberg</button></div></li>`).join("")}</ul>` : "";
-        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>Gedownload</p><small>${timeFmt.format(x.created)} · ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
+        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)}, ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small><button type="button" class="del" data-hide="${c.id}">Verberg</button></div></li>`).join("")}</ul>` : "";
+        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>Gedownload</p><small>${timeFmt.format(x.created)}, ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
         return `<section class="owner-card tl-card">
           <div class="tl-head"><div>${nieuw ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b></div><span>${t1 === t2 ? t1 : `${t1} – ${t2}`}</span></div>
           <p class="tl-sum">${esc(sum)}</p>${thumbs}${coms}${dlList}</section>`;
@@ -213,7 +213,7 @@
     return `<h2>Hoe meer likes, hoe groter</h2><div class="wall">${rows.map((p) => {
       const id = p.photo.split("/")[1], label = m.names[p.photo] || `Foto ${id}`, dls = [...new Set(p.dls)];
       return `<button type="button" style="--k:${size(p.names.length)}" aria-expanded="false" aria-label="${esc(label)}, ${plural(p.names.length, "like", "likes")}"><img src="../img/${esc(p.album)}/${esc(id)}-sm.jpg" alt="" loading="lazy">${p.names.length ? `<span>${HEART}${p.names.length}</span>` : ""}</button>
-        <div class="wall-info" hidden><p>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(label)}</b> · ${esc(m.titles[p.album] || p.album)}</p>
+        <div class="wall-info" hidden><p>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(label)}</b>, ${esc(m.titles[p.album] || p.album)}</p>
           ${p.names.length ? `<p>Leuk gevonden door ${esc(listNl(p.names, "en"))}</p>` : ""}${dls.length ? `<p class="muted">Gedownload door ${esc(listNl(dls, "en"))}</p>` : ""}
           <a href="../album/${esc(p.album)}/#${esc(id)}">Bekijk de foto</a></div>`;
     }).join("")}</div>`;
@@ -239,7 +239,7 @@
       const rows = Object.values(people).sort((a, b) => b.last - a.last);
       const total = rows.reduce((n, p) => n + p.ids.length, 0);
       return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${plural(total, "like", "likes")}</small></h3>
-        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted"> · toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted"> · ${plural(p.ids.length, "like", "likes")}${p.dls ? ` · ${plural(p.dls, "download", "downloads")}` : ""} · ${ago(p.last)}</span></div>
+        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted">, toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted">, ${plural(p.ids.length, "like", "likes")}${p.dls ? `, ${plural(p.dls, "download", "downloads")}` : ""}, ${ago(p.last)}</span></div>
           <div class="fotos">${p.ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}"><img src="../img/${esc(album)}/${esc(id)}-sm.jpg" alt="${esc(m.names[`${album}/${id}`] || `Foto ${id}`)}" loading="lazy"><b>${esc(nr(m, album, id))}</b></a>`).join("")}</div></li>`).join("")}</ul></section>`;
     }).join("");
     return html || `<p class="muted tl-empty">Nog geen likes.</p>`;
@@ -277,7 +277,7 @@
       const people = new Set(d.likes.map((l) => l.pk)).size;
       box.innerHTML = `<div class="segmented tl-tabs" role="group" aria-label="Weergave">
           ${Object.entries(TABS).map(([k, v]) => `<button class="chip" type="button" data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
-        <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? ` · ${plural(d.comments.length, "reactie", "reacties")}` : ""}${d.downloads ? ` · ${plural(d.downloads.length, "download", "downloads")}` : ""}</p>
+        <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? `, ${plural(d.comments.length, "reactie", "reacties")}` : ""}${d.downloads ? `, ${plural(d.downloads.length, "download", "downloads")}` : ""}</p>
         ${strip(d)}
         <div id="tl-body">${bodyHtml(d, m)}</div>`;
       box.querySelectorAll(".tl-tabs .chip").forEach((b) => b.addEventListener("click", () => {

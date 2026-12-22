@@ -95,3 +95,19 @@ for d, w in [(date(2025, 1, 30), None), (g, "net geboren"), (date(2025, 2, 1), "
              (date(2025, 4, 30), "12 weken oud"), (date(2025, 5, 1), "3 maanden oud"), (date(2026, 1, 30), "11 maanden oud"), (date(2027, 1, 31), "2 jaar oud")]:
     assert fs.leeftijd(g, d) == w, (d, fs.leeftijd(g, d))
 print("ok: raster en leeftijd")
+
+# paletten: tekst blijft leesbaar bij elke fotokleur (WCAG 4,5:1)
+def licht(h):
+    v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return sum(w * (c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for w, c in zip((.2126, .7152, .0722), v))
+echt = fs.hue_of
+for h in range(5, 360, 10):
+    fs._pals.clear()
+    fs.hue_of = lambda f: h
+    p = fs.palette("x", "y")
+    for a, b in [("ink-2", "paper"), ("ink-3", "paper-2"), ("water", "paper"), ("bos-ink", "bos"), ("veld-ink", "veld"), ("veld-2", "veld")]:
+        x, y = sorted((licht(p[a]), licht(p[b])))
+        assert (y + .05) / (x + .05) >= 4.5, (h, a, b)
+fs.hue_of = echt
+fs._pals.clear()
+print("ok: paletten")
