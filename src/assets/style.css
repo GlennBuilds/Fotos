@@ -492,6 +492,64 @@ html:not(.show-counts) .badges { display: none; }
 
 /* pagina-overgang: de albumtitel vliegt van de cover naar de albumkop, de rest schuift zacht omhoog.
    Browsers zonder View Transitions openen de pagina gewoon direct. */
+/* foto's laden: het vlak heeft de kleur van de foto, de foto verschijnt zacht */
+.tile { background-color: var(--c, var(--paper-2)); }
+.card img, .nav-card img, .veldgids img { background-color: var(--c, var(--paper-2)); }
+html.js .tile img { opacity: 0; transition: opacity .45s ease-out; }
+html.js .tile img.ok { opacity: 1; }
+.tile.mis img { visibility: hidden; }
+.tile.mis::before { background: no-repeat center / 22px url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23faf6ee" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>'); opacity: .6; }
+
+/* foto groeit uit zijn tegel en gaat terug (app.js) */
+.flyer { position: fixed; left: 0; top: 0; z-index: 101; transform-origin: 0 0; pointer-events: none; will-change: transform;
+  transition: transform .38s cubic-bezier(.2, .8, .2, 1), clip-path .38s cubic-bezier(.2, .8, .2, 1); }
+
+/* einde van een album: de zon van het logo gaat onder */
+.album-end .zon { display: block; width: 56px; height: 56px; margin: 0 auto 14px; }
+.zon-bol { transition: transform 2.4s cubic-bezier(.3, .6, .25, 1); }
+.zon-gloed { opacity: 0; transition: opacity 2.4s ease-out; }
+.album-end.set .zon-bol { transform: translateY(15px); }
+.album-end.set .zon-gloed { opacity: 1; }
+.album-end .tot { margin: 18px 0 0; font: 400 16px/1.4 "Barlow", sans-serif; letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+html.js .album-end .tot { opacity: 0; transform: translateY(4px); transition: opacity .6s 1.4s, transform .6s 1.4s cubic-bezier(.2, .8, .2, 1); }
+html.js .album-end.set .tot { opacity: 1; transform: none; }
+
+/* melding in de fotoweergave: bovenin, dan valt hij niet over de knoppen en het menu */
+.lb-open .toast { top: calc(64px + env(safe-area-inset-top)); bottom: auto; transform: translate(-50%, -16px); }
+.lb-open .toast.show { transform: translate(-50%, 0); }
+
+/* tellers wippen op, nieuwe reactie schuift in */
+.lb-act .n.bump { animation: bump .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes bump { 0% { transform: translateY(6px); opacity: 0; } 60% { transform: translateY(-2px); opacity: 1; } }
+.lb-comments li.nieuw { animation: nieuw .4s cubic-bezier(.2, .8, .2, 1); }
+@keyframes nieuw { from { opacity: 0; transform: translateY(10px); } }
+
+/* veldgids: "22 soorten" in de albumkop opent een lijst met één foto per soort */
+.sp-link { font: inherit; color: var(--water); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; white-space: nowrap; }
+.veldgids { margin: 18px 0 8px; }
+.veldgids h2 { margin: 0 0 10px; font: 700 22px/1.1 var(--cond); letter-spacing: .02em; text-transform: uppercase; }
+.veldgids ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 4px 24px; }
+.veldgids a { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px; min-height: 60px; padding: 4px 0; color: var(--ink); border-bottom: 1px solid var(--hair); }
+.veldgids img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; }
+.veldgids b { display: block; font-weight: 600; font-size: 16px; line-height: 1.25; }
+.veldgids i { display: block; color: var(--ink-2); font-size: 14px; }
+.veldgids small { color: var(--ink-3); font-size: 14px; white-space: nowrap; }
+.veldgids:not([hidden]) { animation: nieuw .3s cubic-bezier(.2, .8, .2, 1); }
+
+/* homepage: oudere jaren als korte lijst */
+.year.compact .cards { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px 24px; }
+.year.compact .card { display: flow-root; font-size: 15px; }
+.year.compact .card img { float: left; width: 112px; margin-right: 14px; border-radius: 6px; }
+.year.compact .card-title { margin-top: 4px; font-size: 24px; }
+
+/* beheer: activiteit per dag */
+.tl-strip { display: flex; align-items: flex-end; gap: 4px; height: 92px; margin: 14px 0 4px; }
+.tl-strip span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.tl-strip b { font: 600 12px/1 var(--cond); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tl-strip i { display: block; width: 100%; max-width: 22px; height: calc(var(--v) * 56px); min-height: 2px; border-radius: 3px 3px 0 0; background: var(--line); }
+.tl-strip .vandaag i { background: var(--ink); }
+.tl-strip small { font-size: 11px; color: var(--ink-3); }
+
 @view-transition { navigation: auto; }
 .album-head h1 { view-transition-name: album-title; }
 ::view-transition-group(album-title) { animation-duration: .42s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }

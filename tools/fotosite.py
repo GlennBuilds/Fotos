@@ -424,6 +424,26 @@ def build():
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
 
 
+_tints = {}
+
+
+def tint(slug, pid):
+    """Gemiddelde kleur van een foto: vult het vlak zolang de foto nog laadt (of niet laadt)."""
+    f = OUT / "img" / slug / f"{pid}-sm.jpg"
+    key = (str(f), f.stat().st_mtime if f.exists() else 0)
+    if key not in _tints:
+        from PIL import Image
+        try:
+            with Image.open(f) as im:
+                _tints[key] = "#%02x%02x%02x" % im.convert("RGB").resize((1, 1), Image.LANCZOS).getpixel((0, 0))
+        except OSError:
+            _tints[key] = "var(--paper-2)"  # foto (nog) niet gemaakt: gewoon de linnenkleur
+    return _tints[key]
+
+
+
+ZON = '<svg class="zon" viewBox="0 0 64 64" aria-hidden="true"><clipPath id="zon-c"><rect width="64" height="64" rx="15"/></clipPath><g clip-path="url(#zon-c)"><rect width="64" height="64" fill="#f3ece0"/><rect class="zon-gloed" width="64" height="64" fill="#f2d5b8"/><g transform="translate(0 -4)"><circle class="zon-bol" cx="38" cy="35" r="12" fill="#a84a28"/><path d="M0 40C12 31 22 31 32 37S52 40 64 32V68H0Z" fill="#9fae7e"/><path d="M6 43.5C15 38 23 37.5 31 41.5M40 44C47 42.5 54 40.5 60 37" fill="none" stroke="#2b2520" stroke-opacity=".3" stroke-width="1.1" stroke-linecap="round"/><path d="M0 51C14 44 27 45 40 50S57 52 64 48V68H0Z" fill="#405a2c"/></g></g></svg>'
+
 def card(a, root):
     c = a["cover_p"]
     img = f"{root}img/{a['slug']}/{c['id']}-sm.jpg"
@@ -436,7 +456,7 @@ def card(a, root):
           for p in a["photos"] if p.get("sp")]
     return f"""<a class="card" href="{root}album/{a['slug']}/" data-cat="{esc(a.get('category', ''))}" data-search="{esc(search)}" data-sp="{esc(json.dumps(sp, ensure_ascii=False))}">
   <span class="card-hit" hidden></span>
-  <img src="{img}" alt="" loading="lazy" decoding="async" width="{c['sw']}" height="{c['sh']}">
+  <img src="{img}" alt="" loading="lazy" decoding="async" width="{c['sw']}" height="{c['sh']}" style="--c:{tint(a['slug'], c['id'])}">
   <h3 class="card-title">{esc(a['title'])}</h3>
   {f'<span class="card-place">{esc(a["place"])}</span>' if a.get("place") else ""}
   <span class="card-date">{esc(a['date_label'])}</span>
@@ -456,7 +476,7 @@ def write_home(site, base, albums):
             meta = f"<i>{esc(h['place'])}</i>\u00a0· {meta}"
         body.append(f"""<section class="hero">
   <a class="hero-link" href="album/{h['slug']}/" aria-label="Bekijk album {esc(h['title'])}">
-    <img src="img/{h['slug']}/{c['id']}-lg.jpg" alt="" width="{c['w']}" height="{c['h']}" fetchpriority="high">
+    <img src="img/{h['slug']}/{c['id']}-lg.jpg" alt="" width="{c['w']}" height="{c['h']}" fetchpriority="high" style="background:{tint(h['slug'], c['id'])}">
     <div class="hero-shade"></div>
     <div class="wrap hero-text">
       <h1>{esc(h['title'])}</h1>
@@ -492,7 +512,8 @@ def write_home(site, base, albums):
     for y in [] if len(albums) == 1 else years:
         ys = [a for a in albums if a["first"].year == y]
         cards = "\n".join(card(a, root) for a in ys)
-        body.append(f"""  <section class="year" id="jaar-{y}">
+        # het nieuwste jaar groot, oudere jaren als korte lijst: met veel albums blijft de pagina te overzien
+        body.append(f"""  <section class="year{' compact' if y != years[0] else ''}" id="jaar-{y}">
     <h2 class="year-h"><span>{y}</span><small>{len(ys)} album{'s' if len(ys) != 1 else ''}</small></h2>
     <div class="cards">{cards}</div>
   </section>""")
@@ -531,7 +552,7 @@ def write_album(site, base, a, newer, older):
         for p in ps:
             ar = p["sw"] / p["sh"]
             tiles.append(
-                f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}">'
+                f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f};--c:{tint(slug, p["id"])}">'
                 f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
                 f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
         head = ""
@@ -545,13 +566,27 @@ def write_album(site, base, a, newer, older):
             return "<span></span>"
         c = x["cover_p"]
         return (f'<a class="nav-card" href="{root}album/{x["slug"]}/">{ICON[icon]}'
-                f'<img src="{root}img/{x["slug"]}/{c["id"]}-sm.jpg" alt="" loading="lazy">'
+                f'<img src="{root}img/{x["slug"]}/{c["id"]}-sm.jpg" alt="" loading="lazy" style="--c:{tint(x["slug"], c["id"])}">'
                 f'<span><small>{label}</small><b>{esc(x["title"])}</b><em>{esc(x["date_label"])}</em></span></a>')
 
     nsp = len({p["sp"]["sci"] for p in photos if p.get("sp") and p["sp"].get("niveau", "Soort") in ("Soort", "Soortgroep")})
     # één gewone regel (plek · datum · aantallen), zoals op de omslag van de homepage
     facts = [f'<i>{esc(a["place"])}</i>' if a.get("place") else "", f'<span>{esc(a["date_label"])}</span>',
-             f"<span>{fotos(len(photos))}</span>", f"<span>{nsp}\u00a0soort{'en' if nsp != 1 else ''}</span>" if nsp else ""]
+             f"<span>{fotos(len(photos))}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
+    # veldgids: elke soort één keer, met de eerste foto ervan; tik = die foto groot
+    gids = {}
+    for p in photos:
+        sp = p.get("sp")
+        if sp and sp.get("niveau", "Soort") in ("Soort", "Soortgroep"):
+            gids.setdefault(sp["sci"], [sp, p, 0])[2] += 1
+    rows = sorted(gids.values(), key=lambda g: (g[0].get("nl") or g[0]["sci"]).lower())
+    def gids_row(sp, p, n):
+        name = sp.get("nl") or sp["sci"]
+        sci = f"<i>{esc(sp['sci'])}</i>" if sp.get("nl") else ""
+        return (f'<li><a href="#{p["id"]}" data-id="{p["id"]}"><img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="" loading="lazy" style="--c:{tint(slug, p["id"])}">'
+                f'<span><b>{esc(name[:1].upper() + name[1:])}</b>{sci}</span><small>{fotos(n)}</small></a></li>')
+    veldgids = ('<section id="veldgids" class="veldgids" hidden><h2>Soorten in dit album</h2><ul>'
+                + "".join(gids_row(*g) for g in rows) + "</ul></section>") if rows else ""
     facts = "\u00a0· ".join(x for x in facts if x)
     desc = f'<p class="lead">{esc(a["description"])}</p>' if a.get("description") else ""
     slot = f'<p class="lead slot">{esc(site["slot"])}</p>' if site.get("slot") else ""
@@ -559,8 +594,9 @@ def write_album(site, base, a, newer, older):
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
     alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older else ""
-    end = (f'<section class="album-end"><p>Dat waren alle {fotos(len(photos))}</p>'
-           f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
+    # afsluiting: de zon van het logo gaat onder (app.js zet "set" zodra dit in beeld komt)
+    end = (f'<section class="album-end">{ZON}<p>Dat waren alle {fotos(len(photos))}</p>'
+           f'<div class="end-actions">{share}{alle}</div><p class="tot">Tot het volgende album</p></section>') if share or alle else ""
     by = "" if site.get("afzender") is False else f'<p class="by">Foto\'s van {esc(site["owner"].split(" ")[0])}</p>'
     body = f"""{header(site, root, back=True, title=a["title"])}
 <main class="wrap album">
@@ -571,6 +607,7 @@ def write_album(site, base, a, newer, older):
     {desc}
     <p class="album-stats" hidden></p>
   </header>
+  {veldgids}
   {''.join(sections)}
   {slot}
   {end}
