@@ -512,10 +512,13 @@ def card(a, root):
 def write_home(site, base, albums):
     root = ""
     body = [header(site, root)]
-    if len(albums) == 1:  # één album: de homepage is alleen een extra tik, dus meteen door (bij album twee komt hij vanzelf terug)
+    overzicht = site.get("overzicht")  # altijd een gewone lijst albums, ook bij één album en zonder groot openingsbeeld
+    enkel = len(albums) == 1 and not overzicht
+    kop = "h1" if overzicht else "h2"
+    if enkel:  # één album: de homepage is alleen een extra tik, dus meteen door (bij album twee komt hij vanzelf terug)
         body.insert(0, f'<script>location.replace("album/{albums[0]["slug"]}/" + location.hash)</script>')
     total = sum(len(a["photos"]) for a in albums)
-    if albums:
+    if albums and not overzicht:
         h = albums[0]
         c = h["cover_p"]
         meta = ", ".join(f"<span>{esc(x)}</span>" for x in [h.get("place"), h["date_label"]] if x)
@@ -539,21 +542,21 @@ def write_home(site, base, albums):
     if len(years) > 1:
         yearnav = '<nav class="years" aria-label="Spring naar jaar">' + "".join(
             f'<a href="#jaar-{y}">{y}</a>' for y in years) + "</nav>"
-    body.append("" if len(albums) == 1 else f"""<main class="wrap home">
+    body.append("" if enkel else f"""<main class="wrap home">
   <div class="home-head">
     <div>
-      <h2 class="large-title">Albums</h2>
+      <{kop} class="large-title">Albums</{kop}>
       <p class="subtitle">{len(albums)} album{'s' if len(albums) != 1 else ''}, {fotos(total)}</p>
     </div>
     {yearnav}
   </div>
-  <div class="toolbar">
+  <div class="toolbar"{" hidden" if overzicht and len(albums) < 6 else ""}>
     {segmented}
     <label class="search">{ICON['search']}<input id="search" type="search" placeholder="Zoek album, plek of soort" aria-label="Zoek album, plek of soort" autocomplete="off"></label>
   </div>""")
     zoek = "Zoek album" + (", plek" if any(a.get("place") for a in albums) else "") + (" of soort" if any(p.get("sp") for a in albums for p in a["photos"]) else "")
     body[-1] = body[-1].replace("Zoek album, plek of soort", zoek)
-    for y in [] if len(albums) == 1 else years:
+    for y in [] if enkel else years:
         ys = [a for a in albums if a["first"].year == y]
         cards = "\n".join(card(a, root) for a in ys)
         # het nieuwste jaar groot, oudere jaren als korte lijst: met veel albums blijft de pagina te overzien
@@ -561,7 +564,7 @@ def write_home(site, base, albums):
     <h2 class="year-h">{y}</h2>
     <div class="cards">{cards}</div>
   </section>""")
-    if len(albums) != 1:
+    if not enkel:
         body.append('  <div id="empty" class="empty" hidden><p>Geen albums gevonden.</p><button class="btn" type="button" id="clear">Wis zoekopdracht</button></div>\n</main>')
     body.append(footer(site))
     og = f"{base}img/{albums[0]['slug']}/og.jpg" if albums else ""
@@ -653,12 +656,12 @@ def write_album(site, base, a, newer, older):
     nav = f'<nav class="album-nav" aria-label="Andere albums">{nav_card(newer, "Nieuwer album", "chev")}{nav_card(older, "Ouder album", "chevr")}</nav>' if newer or older else ""
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
-    alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older else ""
+    alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older or site.get("overzicht") else ""
     # afsluiting: de zon van het logo gaat onder (app.js zet "set" zodra dit in beeld komt)
     end = (f'<section class="album-end"><p>Dat waren alle {fotos(len(photos))}</p>'
            f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
     c = a["cover_p"]
-    body = f"""{header(site, root, back=bool(newer or older), title=a["title"])}
+    body = f"""{header(site, root, back=bool(newer or older or site.get("overzicht")), title=a["title"])}
 <img class="omslag" src="{root}img/{slug}/{c["id"]}-lg.jpg" alt="" width="{c["w"]}" height="{c["h"]}" fetchpriority="high" style="background:{tint(slug, c["id"])}">
 <main class="wrap album">
   <header class="album-head">
