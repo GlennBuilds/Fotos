@@ -166,6 +166,15 @@
       if (im.complete) failed(); // al mislukt voordat dit script draaide
     });
 
+    /* filmpjes van anderen: in één keer ophalen bij uitklappen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet.
+       shortcut: het hele filmpje komt binnen bij uitklappen; bij lange filmpjes pas ophalen na een tik */
+    $$(".maker").forEach((m) => m.addEventListener("toggle", () => {
+      if (m.open) $$(".filmpje:not([src])", m).forEach((v) => fetch(v.dataset.src)
+        .then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); })
+        .then((b) => { v.src = URL.createObjectURL(b); })
+        .catch(() => { /* volgende keer uitklappen opnieuw */ }));
+    }));
+
     /* albumtitel in de menubalk zodra de grote titel uit beeld is */
     const bigTitle = $(".album-head h1"), topbar = $(".topbar");
     if (bigTitle && topbar && "IntersectionObserver" in window) {
@@ -235,12 +244,12 @@
     el.form.elements.name.value = store.get("fa_name") || "";
 
     let cur = -1, pushed = false, panelPushed = false, lastFocus = null, panelMode = null;
-    const oneDay = new Set(photos.map((p) => (p.taken || "").slice(0, 10))).size === 1;
+    const oneDay = new Set(photos.filter((p) => !p.van).map((p) => (p.taken || "").slice(0, 10))).size === 1;
 
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
     const GAP = 20;
     el.track.innerHTML = photos.map((p, i) =>
-      `<div class="lb-slide"><img class="lb-img" alt="${escHtml(A.title)} — foto ${i + 1}" width="${p.w}" height="${p.h}" decoding="async" draggable="false"></div>`).join("");
+      `<div class="lb-slide"><img class="lb-img" alt="${p.van ? `Foto van ${escHtml(p.van)}` : `${escHtml(A.title)} — foto ${i + 1}`}" width="${p.w}" height="${p.h}" decoding="async" draggable="false"></div>`).join("");
     const imgs = $$(".lb-img", el.track);
     const step = () => el.track.clientWidth + GAP;
     const indexAt = () => Math.max(0, Math.min(photos.length - 1, Math.round(el.track.scrollLeft / step())));
@@ -380,12 +389,15 @@
       if (Z.img && Z.img !== imgs[cur]) zReset(false);
       if (jump) el.track.scrollLeft = cur * step();
       const p = photos[cur];
-      el.count.textContent = `${cur + 1} van ${photos.length}`;
+      const groep = photos.filter((x) => x.van === p.van); // foto's van anderen tellen per persoon
+      el.count.textContent = `${groep.indexOf(p) + 1} van ${groep.length}`;
+      const vak = tiles.get(p.id) && tiles.get(p.id).closest("details");
+      if (vak) vak.open = true; // doorgeveegd of via een link: dan staat de foto straks ook open in het album
       {
         const t = p.taken ? new Date(p.taken) : null;
         const dateTxt = t ? t.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : A.title;
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
-        $(".lb-title", lb).innerHTML = p.sp
+        $(".lb-title", lb).innerHTML = p.van ? `<b>Foto van ${escHtml(p.van)}</b>` : p.sp
           ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? ", " + timeTxt : ""}</small>`
           : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
@@ -477,6 +489,7 @@
     function open(i, instant = false, from = null) {
       lastFocus = document.activeElement;
       dismissReset(false);
+      if (photos.some((p) => p.van)) history.scrollRestoration = "manual"; // na het sluiten staat de laatst bekeken foto in beeld, niet de plek waar je begon
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
       lb.hidden = false;
       document.documentElement.classList.add("lb-open");
@@ -1023,7 +1036,7 @@
         return;
       }
       const i = photos.findIndex((p) => `#${p.id}` === location.hash);
-      if (i < 0) { pushed = false; close(true); } else if (lb.hidden) { pushed = true; open(i); } else show(i);
+      if (i < 0) { pushed = false; close(true); setTimeout(() => { if (lb.hidden) history.scrollRestoration = "auto"; }, 500); } // later, want Safari zet de oude plek pas hierna terug else if (lb.hidden) { pushed = true; open(i); } else show(i);
     });
 
     loadStats();

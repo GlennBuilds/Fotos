@@ -156,7 +156,7 @@
     return (meta = { titles, names });
   }
   const nr = (m, album, id) => (/^\d+$/.test(id) ? id : (m.names[`${album}/${id}`] || id).replace(/^Foto /, ""));
-  const byId = (a, b) => a - b || a.localeCompare(b); // nummers op waarde, andere id's op naam
+  const byId = (a, b) => a - b || a.localeCompare(b, "nl", { numeric: true }); // nummers op waarde, andere id's op naam
   function thumb(photo, m, cls = "") {
     const [a, id] = photo.split("/");
     const label = m.names[photo] || `Foto ${id}`;

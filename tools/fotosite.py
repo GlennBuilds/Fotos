@@ -217,6 +217,16 @@ def sync_album(album, force=False):
         if pid in picked:
             sys.exit(f"{slug}: twee foto's met nummer {pid}: {picked[pid][0].name} en {f.name}. Niets gewijzigd.")
         picked[pid] = (f, r)
+    # "bijdragen": foto's en filmpjes van anderen, uit bijdragen/<slug>/<naam>/<naam>-1.jpg enz.; de bestandsnaam is het fotonummer
+    van, films = {}, []
+    for naam in album.get("bijdragen", []):
+        d = ROOT / "bijdragen" / slug / naam
+        if not d.is_dir():
+            sys.exit(f"{slug}: map met foto's van {naam} niet gevonden: {d}")
+        for f in jpgs(d):
+            pid = slugify(f.stem)
+            picked[pid], van[pid] = (f, 0), naam
+        films += [{"id": slugify(f.stem), "van": naam, "file": f} for f in sorted(d.glob("*.mp4"))]
     if not force:
         check_kept(slug, old, picked)
 
@@ -245,22 +255,35 @@ def sync_album(album, force=False):
         photos.append({
             "id": pid, "file": f.name, "src_mtime": mtime, "rating": r,
             "w": lg.width, "h": lg.height, "sw": sm.width, "sh": sm.height, **info,
+            **({"van": van[pid]} if pid in van else {}),
         })
 
     for e in edits.values():
         print(f"  LET OP: bewerking zonder origineel, niet gebruikt: {e.name}")
-    photos.sort(key=lambda p: (p.get("taken") or "", int(p["id"]) if p["id"].isdigit() else 0, p["id"]))
-    keep = {p["id"] for p in photos}
+    # eigen foto's op tijd; daarna de bijdragen, per persoon op volgorde van hun nummer
+    makers = album.get("bijdragen", [])
+    photos.sort(key=lambda p: (1 + makers.index(p["van"]), "", int(re.search(r"\d*$", p["id"])[0] or 0), p["id"]) if p.get("van")
+                else (0, p.get("taken") or "", int(p["id"]) if p["id"].isdigit() else 0, p["id"]))
+    keep = {p["id"] for p in photos} | {x["id"] for x in films}
     for f in img_dir.glob("*.jpg"):
         stem = f.stem.rsplit("-", 1)[0]
         if f.name != "og.jpg" and stem not in keep:
             f.unlink()
+    for f in films:  # alleen omzetten zonder kwaliteitsverlies: geen locatie of andere gegevens erin, en meteen afspeelbaar
+        src_f, out, beeld = f.pop("file"), img_dir / f"{f['id']}.mp4", img_dir / f"{f['id']}-sm.jpg"
+        if not out.exists() or not beeld.exists() or out.stat().st_mtime < src_f.stat().st_mtime:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-map_metadata", "-1", "-c", "copy", "-movflags", "+faststart", str(out)], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-frames:v", "1", "-vf", "scale=960:-2", str(beeld)], check=True)
+    for f in img_dir.glob("*.mp4"):
+        if f.stem not in {x["id"] for x in films}:
+            f.unlink()
     make_og(album, photos, img_dir)
-    save_json(manifest_path, {"slug": slug, "photos": photos})
+    save_json(manifest_path, {"slug": slug, "photos": photos, **({"films": films} if films else {})})
     print(f"{slug}: {len(photos)} foto's (≥{min_rating}★)")
 
 
 def pick_cover(album, photos):
+    photos = [p for p in photos if not p.get("van")] or photos
     if album.get("cover"):
         for p in photos:
             if p["id"] == str(album["cover"]):
@@ -393,7 +416,7 @@ def gastenboek(site):
 
 
 def album_meta(album, photos):
-    dates = sorted({dt.date.fromisoformat(p["taken"][:10]) for p in photos if p.get("taken")})
+    dates = sorted({dt.date.fromisoformat(p["taken"][:10]) for p in photos if p.get("taken") and not p.get("van")})
     if not dates:
         d = dt.date.fromisoformat(album["slug"][:10])
         dates = [d]
@@ -428,7 +451,7 @@ def build():
                 p.pop("sp")
         first, last = album_meta(a, photos)
         cover = pick_cover(a, photos)
-        albums.append({**a, "photos": photos, "first": first, "last": last, "cover_p": cover,
+        albums.append({**a, "photos": photos, "films": man.get("films", []), "first": first, "last": last, "cover_p": cover,
                        "date_label": date_range_label(first, last)})
     albums.sort(key=lambda a: a["first"], reverse=True)
 
@@ -462,7 +485,7 @@ def build():
     write_pwa(site, base)
     save_json(OUT / "albums.json", {x["slug"]: x["title"] for x in albums})  # gebruikt door worker voor meldingen
     save_json(OUT / "versie.json", {"v": site["_v"]})  # pagina's verversen zichzelf als er een nieuwere versie is
-    save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": (p["sp"].get("nl") or p["sp"]["sci"]) if p.get("sp") else f"Foto {i}"
+    save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": (p["sp"].get("nl") or p["sp"]["sci"]) if p.get("sp") else f"{p['van']} {p['id'].rsplit('-', 1)[-1]}" if p.get("van") else f"Foto {i}"
                                        for x in albums for i, p in enumerate(x["photos"], 1)
                                        if p.get("sp") or not p["id"].isdigit()}  # soortnamen in meldingen
               | ({f"{x['slug']}/gastenboek": "Gastenboek" for x in albums} if gastenboek(site) else {}))
@@ -575,6 +598,8 @@ def write_home(site, base, albums):
 
 def tile_alt(p, i, n):
     sp = p.get("sp")
+    if p.get("van"):
+        return f"Foto van {p['van']}"
     if not sp:
         return f"Foto {i} van {n}"
     name = sp.get("nl") or sp["sci"]
@@ -588,13 +613,12 @@ def write_album(site, base, a, newer, older):
     url = f"{base}album/{slug}/"
     # groepeer per dag als het album meerdere dagen beslaat
     groups = {}
-    for p in photos:
+    for p in (p for p in photos if not p.get("van")):
         d = p.get("taken", "")[:10] or "?"
         groups.setdefault(d, []).append(p)
     multi = len(groups) > 1
 
-    sections = []
-    for n, (d, ps) in enumerate(groups.items(), 1):
+    def raster(ps):
         tiles = []
         ars = [p["sw"] / p["sh"] for p in ps]
         phone = []  # per foto: deel van de rijbreedte en aantal foto's in die rij
@@ -606,11 +630,25 @@ def write_album(site, base, a, newer, older):
                 f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}{m};--c:{tint(slug, p["id"])}">'
                 f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
                 f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
+        return f'<div class="grid{" ritme" if site.get("ritme") else ""}">{"".join(tiles)}</div>'
+
+    sections = []
+    for d, ps in groups.items():
         head = ""
         if multi and d != "?":
             dd = dt.date.fromisoformat(d)
             head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{fotos(len(ps))}</small></h2>'
-        sections.append(f'<section class="day">{head}<div class="grid{" ritme" if site.get("ritme") else ""}">{"".join(tiles)}</div></section>')
+        sections.append(f'<section class="day">{head}{raster(ps)}</section>')
+
+    # foto's van anderen: per persoon een rij die uitklapt
+    def maker(naam):
+        ps, fs = ([x for x in xs if x.get("van") == naam] for xs in (photos, a["films"]))
+        wat = " en ".join(x for x in [fotos(len(ps)) if ps else "", f"{len(fs)}\u00a0filmpje{'s' if len(fs) > 1 else ''}" if fs else ""] if x)
+        eerste = next((p for p in ps if p["w"] > p["h"]), ps[0])["id"] if ps else fs[0]["id"]
+        film = "".join(f'<video class="filmpje" controls controlslist="nodownload" playsinline preload="none" poster="{root}img/{slug}/{x["id"]}-sm.jpg" data-src="{root}img/{slug}/{x["id"]}.mp4" aria-label="Filmpje van {esc(naam)}"></video>' for x in fs)
+        return f'<details class="maker"><summary><img src="{root}img/{slug}/{eerste}-sm.jpg" alt="" loading="lazy"><span><b>{esc(naam)}</b><small>{wat}</small></span>{ICON["chevr"]}</summary>{raster(ps) if ps else ""}{film}</details>'
+    if a.get("bijdragen"):
+        sections.append(f'<section class="ook"><h2>Ook foto\'s van</h2>{"".join(map(maker, a["bijdragen"]))}</section>')
 
     def nav_card(x, label, icon):
         if not x:
@@ -681,7 +719,7 @@ def write_album(site, base, a, newer, older):
 {footer(site)}"""
     data = {
         "slug": slug, "title": a["title"], "date": a["date_label"], "url": url,
-        "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
+        "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp", "van") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
         "dl": f"{a['first'].isoformat()}_{re.sub(r'[^A-Za-z0-9]+', '', a['title'].title())}",
     }
     descr = ", ".join(x for x in [a.get("place"), a["date_label"], fotos(len(photos))] if x)

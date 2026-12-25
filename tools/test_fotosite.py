@@ -71,6 +71,18 @@ with contextlib.redirect_stdout(uit):
     fs.sync_album({**album, "slug": "2026-01-01-y", "bewerkt": "edit"})
 assert "niet gebruikt: zonder-datum.jpg" in uit.getvalue() and "e2.jpg gebruikt, e1.jpg niet" in uit.getvalue()
 
+# foto's van anderen: na de eigen foto's, in de volgorde van de namen en dan op nummer (2 vóór 10)
+fs.ROOT = t
+for naam, stem in [("Bob", "bob-10"), ("Bob", "bob-2"), ("An", "an-1")]:
+    (t / "bijdragen/2026-01-01-x" / naam).mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (60, 40), "blue").save(t / "bijdragen/2026-01-01-x" / naam / f"{stem}.jpeg")
+eigen = [p["id"] for p in json.loads((fs.DATA / "2026-01-01-x.json").read_text())["photos"]]
+fs.sync_album({**album, "bijdragen": ["Bob", "An"]})
+ps = json.loads((fs.DATA / "2026-01-01-x.json").read_text())["photos"]
+assert [(p["id"], p.get("van")) for p in ps] == [(i, None) for i in eigen] + [("bob-2", "Bob"), ("bob-10", "Bob"), ("an-1", "An")]
+assert not fs.pick_cover(album, ps).get("van")
+assert stopt(fs.sync_album, {**album, "bijdragen": ["Onbekend"]})
+
 args = argparse.Namespace(folder="typfout", title="T", place=None, category=None, description=None, slug="2026-01-02-t", cover=None, min_rating=3)
 assert stopt(fs.cmd_add, args) and not fs.CATALOG.exists()
 args.folder = "map"

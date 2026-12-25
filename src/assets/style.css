@@ -177,6 +177,20 @@ html:not(.show-counts) .badges { display: none; }
 }
 
 /* einde van het album: jouw favorieten en het gastenboek */
+.ook { margin-top: 52px; }
+.ook h2 { font: var(--titel-w) 30px/1.15 var(--titel); margin: 0 0 12px; }
+.maker { border-top: 1px solid var(--hair); }
+.maker:last-child { border-bottom: 1px solid var(--hair); }
+.maker summary { display: grid; grid-template-columns: 64px 1fr 20px; align-items: center; gap: 14px; padding: 12px 0; cursor: pointer; }
+.maker summary::-webkit-details-marker { display: none; }
+.maker summary img { width: 64px; height: 64px; object-fit: cover; border-radius: 2px; background: var(--paper-2); }
+.maker summary b { display: block; font: 500 20px/1.25 var(--font); }
+.maker summary small { font-size: 16px; color: var(--ink-2); }
+.maker summary svg { width: 20px; height: 20px; color: var(--ink-2); transition: transform .2s; }
+.maker[open] summary svg { transform: rotate(90deg); }
+.maker .grid { margin-top: 4px; margin-bottom: 18px; }
+.filmpje { display: block; width: 100%; max-height: 80svh; margin: 0 0 18px; background: var(--dark); }
+@media (max-width: 560px) { .filmpje { width: calc(100% + 44px); margin: -14px -22px 18px; } }
 .end-block { margin-top: 52px; max-width: 620px; }
 .end-block h2 { font: var(--titel-w) 30px/1.15 var(--titel); margin: 0 0 10px; }
 .end-block > p { margin: 0 0 16px; color: var(--ink-2); font-size: 16px; }
