@@ -215,7 +215,7 @@
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
           <h2 id="lb-ask-h">Hoe heet je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam${COMMENTS ? "; bij een reactie zien anderen hem ook" : ""}. Dit vragen we op dit toestel maar één keer.</p>
+          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam.${COMMENTS ? " Bij een reactie zien anderen hem ook." : ""} Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
           <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Klaar</button></div>
         </form>

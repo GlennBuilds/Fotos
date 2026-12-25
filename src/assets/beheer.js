@@ -97,7 +97,7 @@
         <p class="quiet-actions"><button class="btn dark" id="test" type="button">Stuur testmelding</button><button class="btn quiet" id="unpair" type="button">Ontkoppel dit toestel</button></p>
         <p class="err" id="err" role="status" aria-live="polite"></p></details>`;
       $("#test").addEventListener("click", (e) => busy(e.currentTarget, async () => {
-        try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Testmelding verstuurd." : "Niet aangekomen: " + (d.errors || []).join("; "); }
+        try { const d = await api("/owner/test", { method: "POST" }); $("#err").textContent = d.sent ? "Testmelding verstuurd." : "Niet aangekomen: " + (d.errors || []).join(", "); }
         catch (err) { $("#err").textContent = err.message; }
       }));
       $("#unpair").addEventListener("click", async () => {
@@ -141,6 +141,7 @@
     return s[0].toUpperCase() + s.slice(1);
   }
   const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.7 4 7.3 4c2 0 3.6 1.1 4.7 2.7C13.1 5.1 14.7 4 16.7 4c3.6 0 5.9 3.6 4.6 7.1-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>';
+  const DOWN = '<svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
   const plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
   const ANON = "Iemand zonder naam";
   const isNew = (ts) => prevSeen && ts > prevSeen;
@@ -162,6 +163,10 @@
     return `<a class="tl-thumb${cls}" href="../album/${esc(a)}/#${esc(id)}" title="${esc(label)}"><img src="../img/${esc(a)}/${esc(id)}-sm.jpg" alt="${esc(label)}" loading="lazy"></a>`;
   }
 
+  // blok fotootjes: 14 + de knop vult op een telefoon precies drie rijen
+  const MAX = 14;
+  const thumbs = (xs, m) => `<div class="tl-thumbs">${xs.map((x, i) => thumb(x.photo, m, i >= MAX ? " hide" : "")).join("")}${xs.length > MAX ? `<button class="tl-more" type="button" aria-label="Toon nog ${xs.length - MAX}">+${xs.length - MAX}</button>` : ""}</div>`;
+
   function timelineHtml(d, m) {
     const days = new Map();
     const add = (ts, pk, who, push) => {
@@ -179,22 +184,20 @@
     d.comments.forEach((c) => add(c.created, c.name.trim() ? `n:${c.name.trim().toLowerCase()}` : `r:${c.id}`, c.name, (p) => p.comments.push(c)));
     (d.downloads || []).forEach((x) => add(x.created, x.pk, x.wie, (p) => p.downloads.push(x)));
     if (!days.size) return `<p class="muted tl-empty">Nog geen ${listNl(ACTS.map((a) => a[0] + "s"), "of")}.</p>`;
-    const MAX = 15;
     return [...days.values()].sort((a, b) => b.ts - a.ts).map((day) => {
       const cards = [...day.people.values()].sort((a, b) => b.last - a.last).map((p) => {
         const likes = p.likes.sort((a, b) => a.created - b.created);
         const dls = p.downloads.sort((a, b) => a.created - b.created);
         const albums = [...new Set([...likes, ...p.comments, ...dls].map((x) => m.titles[x.album] || x.album))];
-        const sum = [likes.length ? `${plural(likes.length, "foto", "foto's")} leuk` : "", p.comments.length ? plural(p.comments.length, "reactie", "reacties") : "",
-          dls.length ? `${plural(dls.length, "download", "downloads")}` : "", albums.join(", ")].filter(Boolean).join(", ");
+        const dl = dls.length ? `${plural(dls.length, "foto", "foto's")} gedownload` : "";
+        const sum = [likes.length ? `${plural(likes.length, "foto", "foto's")} leuk` : dl, p.comments.length ? plural(p.comments.length, "reactie", "reacties") : "",
+          albums.join(", ")].filter(Boolean).join(", ");
         const t1 = timeFmt.format(p.first), t2 = timeFmt.format(p.last);
         const nieuw = [...likes, ...p.comments, ...dls].some((x) => isNew(x.created));
-        const thumbs = likes.length ? `<div class="tl-thumbs">${likes.map((l, i) => thumb(l.photo, m, i >= MAX ? " hide" : "")).join("")}${likes.length > MAX ? `<button class="tl-more" type="button">+${likes.length - MAX}</button>` : ""}</div>` : "";
-        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)}, ${esc(m.names[c.photo] || `foto ${c.photo.split("/")[1]}`)}</small><button type="button" class="del" data-hide="${c.id}">Verberg</button></div></li>`).join("")}</ul>` : "";
-        const dlList = dls.length ? `<ul class="tl-comments">${dls.map((x) => `<li>${thumb(x.photo, m)}<div><p>Gedownload</p><small>${timeFmt.format(x.created)}, ${esc(m.names[x.photo] || `foto ${x.photo.split("/")[1]}`)}</small></div></li>`).join("")}</ul>` : "";
+        const coms = p.comments.length ? `<ul class="tl-comments">${p.comments.sort((a, b) => a.created - b.created).map((c) => `<li>${thumb(c.photo, m)}<div><p>${esc(c.text)}</p><small>${timeFmt.format(c.created)}, ${esc(m.names[c.photo] || `Foto ${c.photo.split("/")[1]}`)}</small><button type="button" class="del" data-hide="${c.id}">Verberg</button></div></li>`).join("")}</ul>` : "";
         return `<section class="owner-card tl-card">
           <div class="tl-head"><div>${nieuw ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b></div><span>${t1 === t2 ? t1 : `${t1} – ${t2}`}</span></div>
-          <p class="tl-sum">${esc(sum)}</p>${thumbs}${coms}${dlList}</section>`;
+          <p class="tl-sum">${esc(sum)}</p>${likes.length ? thumbs(likes, m) : ""}${likes.length && dl ? `<p class="tl-sum tl-dl">${dl}</p>` : ""}${dl ? thumbs(dls, m) : ""}${coms}</section>`;
       }).join("");
       return `<h2>${esc(dayLabel(day.ts))}</h2>${cards}`;
     }).join("");
@@ -209,10 +212,12 @@
     if (!rows.length) return `<p class="muted tl-empty">Nog geen likes${SITE.downloads ? " of downloads" : ""}.</p>`;
     const max = rows[0].names.length;
     // breedte in zesden: de meest gelikete foto's vullen de halve muur
-    const size = (n) => (max < 2 ? 2 : n > max * .75 ? 3 : n > max * .4 ? 2 : 1);
+    // hooguit 2 likes: één grote met twee kleinere ernaast, anders vallen er gaten
+    const top = rows.filter((p) => p.names.length === max).length;
+    const size = (n) => (max < 3 ? (max > 1 && n === max && top * 3 <= rows.length ? 4 : 2) : n > max * .75 ? 3 : n > max * .4 ? 2 : 1);
     return `<h2>Hoe meer likes, hoe groter</h2><div class="wall">${rows.map((p) => {
-      const id = p.photo.split("/")[1], label = m.names[p.photo] || `Foto ${id}`, dls = [...new Set(p.dls)];
-      return `<button type="button" style="--k:${size(p.names.length)}" aria-expanded="false" aria-label="${esc(label)}, ${plural(p.names.length, "like", "likes")}"><img src="../img/${esc(p.album)}/${esc(id)}-sm.jpg" alt="" loading="lazy">${p.names.length ? `<span>${HEART}${p.names.length}</span>` : ""}</button>
+      const id = p.photo.split("/")[1], label = m.names[p.photo] || `Foto ${id}`, dls = [...new Set(p.dls)], k = size(p.names.length); // op de kleinste fotootjes past maar één getal
+      return `<button type="button" style="--k:${k}" aria-expanded="false" aria-label="${esc(label)}, ${plural(p.names.length, "like", "likes")}${dls.length ? `, ${plural(dls.length, "download", "downloads")}` : ""}"><img src="../img/${esc(p.album)}/${esc(id)}-sm.jpg" alt="" loading="lazy">${p.names.length || dls.length ? `<span>${p.names.length ? HEART + p.names.length : ""}${dls.length && (k > 1 || !p.names.length) ? DOWN + dls.length : ""}</span>` : ""}</button>
         <div class="wall-info" hidden><p>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(label)}</b>, ${esc(m.titles[p.album] || p.album)}</p>
           ${p.names.length ? `<p>Leuk gevonden door ${esc(listNl(p.names, "en"))}</p>` : ""}${dls.length ? `<p class="muted">Gedownload door ${esc(listNl(dls, "en"))}</p>` : ""}
           <a href="../album/${esc(p.album)}/#${esc(id)}">Bekijk de foto</a></div>`;
@@ -224,23 +229,25 @@
     const albums = {};
     d.likes.forEach((l) => {
       const a = (albums[l.album] = albums[l.album] || {});
-      const p = (a[l.pk] = a[l.pk] || { pk: l.pk, who: "", ids: [], dls: 0, last: 0 });
+      const p = (a[l.pk] = a[l.pk] || { pk: l.pk, who: "", ids: [], dls: [], last: 0 });
       if (!p.who && l.wie) p.who = l.wie;
       p.ids.push(l.photo.split("/")[1]);
       p.last = Math.max(p.last, l.created);
     });
     (d.downloads || []).forEach((x) => {
       const a = (albums[x.album] = albums[x.album] || {});
-      const p = (a[x.pk] = a[x.pk] || { pk: x.pk, who: "", ids: [], dls: 0, last: 0 });
+      const p = (a[x.pk] = a[x.pk] || { pk: x.pk, who: "", ids: [], dls: [], last: 0 });
       if (!p.who && x.wie) p.who = x.wie;
-      p.dls++; p.last = Math.max(p.last, x.created);
+      p.dls.push(x.photo.split("/")[1]); p.last = Math.max(p.last, x.created);
     });
     const html = Object.entries(albums).map(([album, people]) => {
       const rows = Object.values(people).sort((a, b) => b.last - a.last);
-      const total = rows.reduce((n, p) => n + p.ids.length, 0);
-      return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${plural(total, "like", "likes")}</small></h3>
-        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted">, toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted">, ${plural(p.ids.length, "like", "likes")}${p.dls ? `, ${plural(p.dls, "download", "downloads")}` : ""}, ${ago(p.last)}</span></div>
-          <div class="fotos">${p.ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}"><img src="../img/${esc(album)}/${esc(id)}-sm.jpg" alt="${esc(m.names[`${album}/${id}`] || `Foto ${id}`)}" loading="lazy"><b>${esc(nr(m, album, id))}</b></a>`).join("")}</div></li>`).join("")}</ul></section>`;
+      const count = (likes, dls) => [likes || !dls ? plural(likes, "like", "likes") : "", dls ? plural(dls, "download", "downloads") : ""].filter(Boolean).join(", ");
+      const total = (k) => rows.reduce((n, p) => n + p[k].length, 0);
+      const fotos = (ids) => `<div class="fotos">${ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}"><img src="../img/${esc(album)}/${esc(id)}-sm.jpg" alt="${esc(m.names[`${album}/${id}`] || `Foto ${id}`)}" loading="lazy"><b>${esc(nr(m, album, id))}</b></a>`).join("")}</div>`;
+      return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${count(total("ids"), total("dls"))}</small></h3>
+        <ul class="people">${rows.map((p) => `<li><div class="who">${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(p.who || ANON)}</b>${p.who ? "" : `<span class="muted">, toestel ${esc(p.pk.slice(2, 8))}</span>`}<span class="muted">, ${count(p.ids.length, p.dls.length)}, ${ago(p.last)}</span></div>
+          ${p.ids.length ? fotos(p.ids) : ""}${p.ids.length && p.dls.length ? '<p class="tl-sum tl-dl">Gedownload</p>' : ""}${p.dls.length ? fotos(p.dls) : ""}</li>`).join("")}</ul></section>`;
     }).join("");
     return html || `<p class="muted tl-empty">Nog geen likes.</p>`;
   }
@@ -258,15 +265,16 @@
     const day = (ts) => { const x = new Date(ts); x.setHours(0, 0, 0, 0); return x.getTime(); };
     const today = day(Date.now()), n = Array(14).fill(0), dates = n.map((_, i) => { const x = new Date(today); x.setDate(x.getDate() - 13 + i); return x; });
     const idx = new Map(dates.map((x, i) => [x.getTime(), i]));
-    [...d.likes, ...(SITE.reacties !== false ? d.comments : [])].forEach((x) => { const i = idx.get(day(x.created)); if (i !== undefined) n[i]++; });
+    [...d.likes, ...(SITE.reacties !== false ? d.comments : []), ...(d.downloads || [])].forEach((x) => { const i = idx.get(day(x.created)); if (i !== undefined) n[i]++; });
     const max = Math.max(...n);
     if (!max) return "";
     const wd = new Intl.DateTimeFormat("nl-NL", { weekday: "short" }), dm = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long" });
     const label = n.map((v, i) => v && `${dm.format(dates[i])}: ${v}`).filter(Boolean).join(", ");
-    return `<div class="tl-strip" role="img" aria-label="Likes${SITE.reacties !== false ? " en reacties" : ""} per dag, laatste twee weken. ${esc(label)}">` +
+    return `<div class="tl-strip" role="img" aria-label="${listNl(["Likes", SITE.reacties !== false && "reacties", d.downloads && "downloads"].filter(Boolean), "en")} per dag, laatste twee weken. ${esc(label)}">` +
       n.map((v, i) => `<span${i === 13 ? ' class="vandaag"' : ""}><b>${v || ""}</b><i style="--v:${v / max}"></i><small>${i === 13 ? "nu" : wd.format(dates[i]).slice(0, 2)}</small></span>`).join("") + "</div>";
   }
 
+  let shown = "";
   async function renderDash() {
     const box = $("#dash");
     if (!token) { box.hidden = true; return; }
@@ -274,10 +282,16 @@
     if (!box.innerHTML) box.innerHTML = `<p class="muted">Laden…</p>`;
     try {
       const [d, m] = await Promise.all([api("/owner/timeline"), siteMeta()]);
-      const people = new Set(d.likes.map((l) => l.pk)).size;
+      // niets nieuws bij terugkomen in de app: laat staan wat opengeklapt is
+      const sig = dayKey(Date.now()) + JSON.stringify(d);
+      if (sig === shown && $("#tl-body")) return;
+      shown = sig;
+      // twee keer dezelfde foto bewaren telt één keer, net als bij likes; de laatste keer blijft staan
+      if (d.downloads) d.downloads = [...new Map([...d.downloads].reverse().map((x) => [`${x.pk} ${x.photo}`, x])).values()];
+      const people = new Set([...d.likes, ...(d.downloads || [])].map((l) => l.pk)).size;
       box.innerHTML = `<div class="segmented tl-tabs" role="group" aria-label="Weergave">
           ${Object.entries(TABS).map(([k, v]) => `<button class="chip" type="button" data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
-        <p class="tl-total">${plural(d.likes.length, "like", "likes")} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? `, ${plural(d.comments.length, "reactie", "reacties")}` : ""}${d.downloads ? `, ${plural(d.downloads.length, "download", "downloads")}` : ""}</p>
+        <p class="tl-total">${plural(d.likes.length, "like", "likes")}${d.downloads ? ` en ${plural(d.downloads.length, "download", "downloads")}` : ""} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? `, ${plural(d.comments.length, "reactie", "reacties")}` : ""}</p>
         ${strip(d)}
         <div id="tl-body">${bodyHtml(d, m)}</div>`;
       box.querySelectorAll(".tl-tabs .chip").forEach((b) => b.addEventListener("click", () => {

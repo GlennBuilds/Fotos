@@ -456,6 +456,8 @@ html:not(.show-counts) .badges { display: none; }
 .wall button[aria-expanded="true"] img { opacity: .8; }
 .wall span { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; gap: 3px; padding: 3px 6px;  background: rgba(var(--dark-rgb),.72); color: var(--dark-ink); font: 500 15px/1 var(--font); }
 .wall span svg { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+.wall span .dl { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.wall span .dl:not(:first-child) { margin-left: 5px; }
 .wall-info { grid-column: 1 / -1; padding: 12px 14px; border-radius: 2px; background: var(--sheet); font-size: 16px; }
 .wall-info p { margin: 0; } .wall-info .muted { font-size: 15px; }
 .wall-info a { display: inline-block; padding: 10px 0; margin-bottom: -8px; color: var(--water); text-decoration: underline; text-underline-offset: 3px; }
@@ -471,12 +473,13 @@ html:not(.show-counts) .badges { display: none; }
 .tl-card .tl-head b { font: 500 20px/1 var(--font); }
 .tl-card .tl-head > span { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .tl-sum { margin: 4px 0 10px; font-size: 16px; color: var(--ink-2); }
+.tl-dl { margin: 14px 0 8px; }
 .tl-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; }
 .tl-thumb { display: block; aspect-ratio: 1; overflow: hidden; border-radius: 2px; background: var(--paper-2); }
 .tl-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .tl-thumbs .hide { display: none; }
 .tl-thumbs.open .hide { display: block; }
-.tl-more { aspect-ratio: 1; border: 0; border-radius: 2px; background: var(--sheet); font: 500 16px/1 var(--font); cursor: pointer; }
+.tl-more { aspect-ratio: 1; border: 0; border-radius: 2px; background: var(--paper-2); color: var(--ink); font: 500 16px/1 var(--font); cursor: pointer; }
 .tl-thumbs.open .tl-more { display: none; }
 .tl-comments { list-style: none; margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--hair); display: grid; gap: 10px; }
 .tl-comments li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; align-items: start; }
