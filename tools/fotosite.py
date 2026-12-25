@@ -323,7 +323,7 @@ def page(site, *, title, description, og_image, url, root, body_class, body, dat
 </head>
 <body class="{body_class}">
 {body}
-<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen", "camera", "tellers") if k in site}}, ensure_ascii=False)}</script>
+<script type="application/json" id="site-data">{json.dumps({"api": site.get("api", ""), "title": site["title"], "owner": site["owner"], "vapid": site.get("vapid", ""), "v": site.get("_v", ""), **{k: site[k] for k in ("reacties", "downloads", "delen", "camera", "tellers", "overzicht", "naamplicht") if k in site}}, ensure_ascii=False)}</script>
 <script type="application/json" id="page-data">{data_json}</script>
 <script src="{root}assets/ververs.js?v={site['_v']}" defer></script>
 <script src="{root}assets/{script}?v={site['_v']}" defer></script>

@@ -61,3 +61,19 @@ test("beheer alleen met sleutel, en een grens per IP-adres", async () => {
   const vol = { LIMIET: { limit: async () => ({ success: false }) } };
   assert.equal((await call("POST", "/like", { photo: FOTO, client: "toestel-d4", like: true }, vol)).status, 429);
 });
+
+test("bundel: één melding per persoon, pas als het stil is", async () => {
+  const aan = { BUNDEL: "on", DOWNLOADS: "on" }, T = Date.now(), A = "2026-01-01-test";
+  const cron = (ts, extra = aan) => worker.scheduled({ scheduledTime: ts }, { ...env, ...extra });
+  assert.deepEqual(await cron(T, {}), []); // staat uit op de openbare site
+  assert.deepEqual(await cron(T - 1), []); // eerste keer: niets van vroeger
+  await new Promise((r) => setTimeout(r, 5));
+  for (const i of [11, 12, 13]) await call("POST", "/like", { photo: `${A}/${i}`, client: "toestel-bundel", name: "Jo", like: true }, aan);
+  for (const i of [11, 11, 14]) await call("POST", "/download", { photo: `${A}/${i}`, client: "toestel-bundel", name: "Jo" }, aan);
+  await call("POST", "/download", { photo: `${A}/15`, client: "toestel-zonder", name: "" }, aan);
+  assert.deepEqual(await cron(Date.now() + 1000), []); // nog bezig
+  const m = await cron(Date.now() + 121000);
+  assert.deepEqual(m.map((x) => x.title), ["❤️ Jo vond 3 foto's leuk en downloadde er 2", "⬇️ Iemand downloadde een foto"]);
+  assert.match(m[0].click, /beheer\/$/); assert.match(m[1].click, /#15$/);
+  assert.deepEqual(await cron(Date.now() + 240000), []); // niet twee keer
+});

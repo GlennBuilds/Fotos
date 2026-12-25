@@ -418,10 +418,10 @@ html:not(.show-counts) .badges { display: none; }
 .owner-card { background: var(--sheet); border-radius: var(--radius); box-shadow: var(--soft); padding: 14px 16px; margin-bottom: 14px; }
 .owner-card.setup h2 { font: 500 22px/1.15 var(--font); color: var(--ink); margin: 0 0 8px; }
 .owner-card.setup p { margin: 0 0 12px; font-size: 16px; }
-.owner-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font: 500 20px/1.05 var(--font); margin: 0 0 10px; }
-.owner-card h3 a { color: var(--ink); }
-.owner-card h3 a:hover { color: var(--water); }
-.owner-card h3 small { font: 400 15px var(--font); color: var(--ink-2); text-transform: none; letter-spacing: 0; }
+.owner-card h3, .wall-kop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font: 500 20px/1.05 var(--font); margin: 0 0 10px; }
+.owner-card h3 a, .wall-kop a { color: var(--ink); }
+.owner-card h3 a:hover, .wall-kop a:hover { color: var(--water); }
+.owner-card h3 small, .wall-kop small { font: 400 15px var(--font); color: var(--ink-2); text-transform: none; letter-spacing: 0; }
 .pair { display: flex; gap: 10px; flex-wrap: wrap; }
 .pair input { font: 500 22px/1.15 var(--font); letter-spacing: .3em; width: 8em; padding: 9px 12px; border: 1px solid var(--hair); border-radius: 2px; background: var(--sheet); }
 .pair input::placeholder { color: var(--ink-2); font: 400 17px var(--font); }
@@ -449,6 +449,14 @@ html:not(.show-counts) .badges { display: none; }
 .quiet-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 0; }
 .tl-comments .del { border: 0; background: none; padding: 10px 2px; margin: -10px 0 -10px 6px; color: var(--water); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* per foto: hoe meer likes, hoe groter */
+.owner .wall-kop { margin: 26px 0 10px; }
+.deel { padding: 0 16px; }
+.deel summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: 16px; font-weight: 500; }
+.deel summary::after { content: "Kies album"; color: var(--water); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.deel[open] summary::after { content: "Sluiten"; }
+.deel summary::-webkit-details-marker { display: none; }
+.deel ul { list-style: none; margin: 0; padding: 0 0 6px; }
+.deel li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 16px; }
 .wall { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-flow: dense; gap: 4px; }
 .wall button { position: relative; grid-column: span var(--k); grid-row: span var(--k); aspect-ratio: 1; padding: 0; border: 0; border-radius: 2px; overflow: hidden; background: var(--sheet); cursor: pointer; }
 .wall img { width: 100%; height: 100%; object-fit: cover; display: block; }

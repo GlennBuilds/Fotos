@@ -215,9 +215,9 @@
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
           <h2 id="lb-ask-h">Hoe heet je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam.${COMMENTS ? " Bij een reactie zien anderen hem ook." : ""} Dit vragen we op dit toestel maar één keer.</p>
+          <p id="lb-ask-p">${SITE.naamplicht ? "Vul eerst je naam in, dan kun je foto's leuk vinden en opslaan." : `Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt.`} Alleen ${escHtml(OWNER)} ziet je naam.${COMMENTS ? " Bij een reactie zien anderen hem ook." : ""} Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Klaar</button></div>
+          <div class="row"><button type="button" class="skip">${SITE.naamplicht ? "Annuleer" : "Niet nu"}</button><button type="submit" disabled>Klaar</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -583,6 +583,9 @@
     // vraag de browser de opslag (wie je bent) niet op te ruimen
     function keepStorage() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ } }
 
+    // naamplicht: zonder naam geen like of download, ook niet voor wie eerder "Niet nu" koos
+    const nameless = () => !store.get("fa_name") && (SITE.naamplicht || !store.get("fa_anon"));
+    // geeft true als je door mag
     function askName() {
       return new Promise((resolve) => {
         ask.hidden = false;
@@ -596,9 +599,9 @@
           ask.hidden = true;
           el.stage.inert = panel.inert = false;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
-          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else store.set("fa_anon", "1");
+          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else if (!SITE.naamplicht) store.set("fa_anon", "1");
           paintMe();
-          resolve();
+          resolve(!!name || !SITE.naamplicht);
         };
         askForm.onsubmit = (e) => { e.preventDefault(); done(askForm.elements.n.value.trim() || null); };
         $(".skip", ask).onclick = () => done(null);
@@ -609,7 +612,7 @@
       if (!state.on || !ask.hidden) return;
       const p = photos[cur], k = key(p);
       const was = state.mine.has(k);
-      if (!was && !store.get("fa_name") && !store.get("fa_anon")) await askName();
+      if (!was && nameless() && !(await askName())) return;
       if (!was) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); }
       was ? state.mine.delete(k) : state.mine.add(k);
       state.likes[k] = Math.max(0, (state.likes[k] || 0) + (was ? -1 : 1));
@@ -752,11 +755,11 @@
     }
     el.dl.addEventListener("click", async (e) => {
       const log = state.on && DOWNLOADS, p = photos[cur];
-      const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
+      const needName = log && nameless(); // eerst vragen wie je bent, dan pas downloaden
       if (!needName && !viaMenu) { if (log) logDownload(key(p)); return toast("Foto wordt opgeslagen bij je downloads"); } // gewone download via de link
       e.preventDefault();
       if (viaMenu) fileOf(p).catch(() => {}); // alvast ophalen terwijl je je naam typt
-      if (needName) await askName();
+      if (needName && !(await askName())) return;
       if (await savePhotos([p]) && log) logDownload(key(p));
     });
 
@@ -781,6 +784,7 @@
       const b = $("button", favs);
       b.addEventListener("click", async () => {
         const ps = myPhotos();
+        if (SITE.naamplicht && nameless()) { open(photos.indexOf(ps[0])); if (!(await askName())) return; } // het naamvenster hoort bij de grote foto
         b.disabled = true;
         const ok = await savePhotos(ps);
         b.disabled = false;

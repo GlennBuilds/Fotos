@@ -93,7 +93,7 @@
       // alles staat goed: één rustige regel onderaan, het overzicht staat bovenaan
       box.classList.add("quiet");
       box.innerHTML = `<details><summary><i class="ok" aria-hidden="true"></i>Meldingen staan aan</summary>
-        <p class="muted">Je krijgt meteen een melding bij elke ${listNl(ACTS.map((a) => a[0]), "en")}.</p>
+        <p class="muted">Je krijgt een melding bij een nieuwe ${listNl(ACTS.map((a) => a[0]), "of")}.</p>
         <p class="quiet-actions"><button class="btn dark" id="test" type="button">Stuur testmelding</button><button class="btn quiet" id="unpair" type="button">Ontkoppel dit toestel</button></p>
         <p class="err" id="err" role="status" aria-live="polite"></p></details>`;
       $("#test").addEventListener("click", (e) => busy(e.currentTarget, async () => {
@@ -143,6 +143,7 @@
   const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.7 4 7.3 4c2 0 3.6 1.1 4.7 2.7C13.1 5.1 14.7 4 16.7 4c3.6 0 5.9 3.6 4.6 7.1-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>';
   const DOWN = '<svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
   const plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const count = (likes, dls) => [likes || !dls ? plural(likes, "like", "likes") : "", dls ? plural(dls, "download", "downloads") : ""].filter(Boolean).join(", ");
   const ANON = "Iemand zonder naam";
   const isNew = (ts) => prevSeen && ts > prevSeen;
   const TABS = { tijd: "Tijdlijn", persoon: "Per persoon", foto: "Per foto" };
@@ -210,12 +211,20 @@
     (d.downloads || []).forEach((x) => { const r = row(x); r.dls.push(x.wie || ANON); r.last = Math.max(r.last, x.created); });
     const rows = Object.values(per).sort((a, b) => b.names.length - a.names.length || b.dls.length - a.dls.length || byId(a.photo.split("/")[1], b.photo.split("/")[1]));
     if (!rows.length) return `<p class="muted tl-empty">Nog geen likes${SITE.downloads ? " of downloads" : ""}.</p>`;
+    if (!SITE.overzicht) return `<h2>Hoe meer likes, hoe groter</h2>${wall(rows, m)}`;
+    // site met losse albums: elk album zijn eigen muur, nieuwste eerst (slug begint met de datum)
+    return `<p class="tl-total">Hoe meer likes, hoe groter</p>` + [...new Set(rows.map((p) => p.album))].sort().reverse().map((a) => {
+      const own = rows.filter((p) => p.album === a), total = (k) => own.reduce((n, p) => n + p[k].length, 0);
+      return `<h3 class="wall-kop"><a href="../album/${esc(a)}/">${esc(m.titles[a] || a)}</a><small>${count(total("names"), total("dls"))}</small></h3>${wall(own, m)}`;
+    }).join("");
+  }
+  function wall(rows, m) {
     const max = rows[0].names.length;
     // breedte in zesden: de meest gelikete foto's vullen de halve muur
     // hooguit 2 likes: één grote met twee kleinere ernaast, anders vallen er gaten
     const top = rows.filter((p) => p.names.length === max).length;
     const size = (n) => (max < 3 ? (max > 1 && n === max && top * 3 <= rows.length ? 4 : 2) : n > max * .75 ? 3 : n > max * .4 ? 2 : 1);
-    return `<h2>Hoe meer likes, hoe groter</h2><div class="wall">${rows.map((p) => {
+    return `<div class="wall">${rows.map((p) => {
       const id = p.photo.split("/")[1], label = m.names[p.photo] || `Foto ${id}`, dls = [...new Set(p.dls)], k = size(p.names.length); // op de kleinste fotootjes past maar één getal
       return `<button type="button" style="--k:${k}" aria-expanded="false" aria-label="${esc(label)}, ${plural(p.names.length, "like", "likes")}${dls.length ? `, ${plural(dls.length, "download", "downloads")}` : ""}"><img src="../img/${esc(p.album)}/${esc(id)}-sm.jpg" alt="" loading="lazy">${p.names.length || dls.length ? `<span>${p.names.length ? HEART + p.names.length : ""}${dls.length && (k > 1 || !p.names.length) ? DOWN + dls.length : ""}</span>` : ""}</button>
         <div class="wall-info" hidden><p>${isNew(p.last) ? '<span class="new">Nieuw</span>' : ""}<b>${esc(label)}</b>, ${esc(m.titles[p.album] || p.album)}</p>
@@ -242,7 +251,6 @@
     });
     const html = Object.entries(albums).map(([album, people]) => {
       const rows = Object.values(people).sort((a, b) => b.last - a.last);
-      const count = (likes, dls) => [likes || !dls ? plural(likes, "like", "likes") : "", dls ? plural(dls, "download", "downloads") : ""].filter(Boolean).join(", ");
       const total = (k) => rows.reduce((n, p) => n + p[k].length, 0);
       const fotos = (ids) => `<div class="fotos">${ids.sort(byId).map((id) => `<a href="../album/${esc(album)}/#${esc(id)}" title="${esc(m.names[`${album}/${id}`] || "")}"><img src="../img/${esc(album)}/${esc(id)}-sm.jpg" alt="${esc(m.names[`${album}/${id}`] || `Foto ${id}`)}" loading="lazy"><b>${esc(nr(m, album, id))}</b></a>`).join("")}</div>`;
       return `<section class="owner-card"><h3><a href="../album/${esc(album)}/">${esc(m.titles[album] || album)}</a><small>${count(total("ids"), total("dls"))}</small></h3>
@@ -274,6 +282,18 @@
       n.map((v, i) => `<span${i === 13 ? ' class="vandaag"' : ""}><b>${v || ""}</b><i style="--v:${v / max}"></i><small>${i === 13 ? "nu" : wd.format(dates[i]).slice(0, 2)}</small></span>`).join("") + "</div>";
   }
 
+  // links versturen zonder deelknop op de site zelf (delen: false): alleen hier, voor de beheerder
+  function shareHtml(m) {
+    if (SITE.delen !== false) return "";
+    const row = (path, name) => `<li><span>${esc(name)}</span><button class="btn" type="button" data-deel="${esc(path)}" data-naam="${esc(name)}" aria-label="Deel ${esc(name)}">Deel</button></li>`;
+    return `<details class="owner-card deel"><summary>Deel met familie</summary><ul>${row("", "Alle albums")}${Object.keys(m.titles).sort().reverse().map((a) => row(`album/${a}/`, m.titles[a])).join("")}</ul></details>`;
+  }
+  async function share(btn) {
+    const url = new URL("../" + btn.dataset.deel, location.href).href;
+    if (navigator.share) { try { await navigator.share({ title: btn.dataset.deel ? btn.dataset.naam : SITE.title, url }); } catch (e) { /* geannuleerd */ } return; }
+    try { await navigator.clipboard.writeText(url); btn.textContent = "Gekopieerd"; setTimeout(() => { btn.textContent = "Deel"; }, 2000); } catch (e) { prompt("Kopieer de link:", url); }
+  }
+
   let shown = "";
   async function renderDash() {
     const box = $("#dash");
@@ -289,7 +309,7 @@
       // twee keer dezelfde foto bewaren telt één keer, net als bij likes; de laatste keer blijft staan
       if (d.downloads) d.downloads = [...new Map([...d.downloads].reverse().map((x) => [`${x.pk} ${x.photo}`, x])).values()];
       const people = new Set([...d.likes, ...(d.downloads || [])].map((l) => l.pk)).size;
-      box.innerHTML = `<div class="segmented tl-tabs" role="group" aria-label="Weergave">
+      box.innerHTML = `${shareHtml(m)}<div class="segmented tl-tabs" role="group" aria-label="Weergave">
           ${Object.entries(TABS).map(([k, v]) => `<button class="chip" type="button" data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`).join("")}</div>
         <p class="tl-total">${plural(d.likes.length, "like", "likes")}${d.downloads ? ` en ${plural(d.downloads.length, "download", "downloads")}` : ""} van ${plural(people, "persoon", "personen")}${SITE.reacties !== false ? `, ${plural(d.comments.length, "reactie", "reacties")}` : ""}</p>
         ${strip(d)}
@@ -300,6 +320,8 @@
         $("#tl-body").innerHTML = bodyHtml(d, m);
       }));
       box.onclick = async (e) => {
+        const deel = e.target.closest("[data-deel]");
+        if (deel) return share(deel);
         const more = e.target.closest(".tl-more");
         if (more) more.parentElement.classList.add("open");
         const pick = e.target.closest(".wall button");

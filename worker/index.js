@@ -63,6 +63,7 @@ async function photoNames(env) {
 }
 // Melding per like/download (direct). Vaste tag per persoon+foto: aan/uit/aan geeft geen stapel meldingen.
 async function likeNotify(env, photo, album, who, kind = "l") {
+  if (env.BUNDEL === "on") return; // gaat via bundel()
   const [title, names] = await Promise.all([albumTitle(env, album), photoNames(env)]);
   const id = photo.split("/")[1];
   return notify(env, {
@@ -89,7 +90,42 @@ async function photoCount(db, photo) {
     .bind(photo).first("n");
 }
 
+// BUNDEL = "on" (met een cron in de config): één melding per persoon in plaats van één per foto.
+// Wacht tot het 2 minuten stil is, maar hooguit een kwartier. Reacties blijven meteen komen.
+async function bundel(env, now) {
+  const db = env.DB;
+  const tot = Number(await db.prepare("SELECT value FROM meta WHERE key='gemeld_tot'").first("value"));
+  const zet = (ts) => db.prepare("INSERT INTO meta (key, value) VALUES ('gemeld_tot', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(String(ts)).run();
+  if (!tot) { await zet(now); return []; } // eerste keer: niets van vroeger melden
+  const uit = (tabel) => `SELECT '${tabel}' AS soort, ${PERSON} AS pk, COALESCE(c.name, '') AS wie, l.photo, l.album, l.created FROM ${tabel} l LEFT JOIN clients c ON c.client=l.client WHERE l.created > ?1`;
+  const rows = (await db.prepare(`${uit("likes")} UNION ALL ${uit("downloads")} ORDER BY created`).bind(tot).all()).results;
+  if (!rows.length) return [];
+  const laatst = rows.at(-1).created;
+  if (laatst > now - 120000 && rows[0].created > now - 900000) return [];
+  await zet(laatst);
+  const names = await photoNames(env), personen = new Map();
+  for (const r of rows) personen.set(r.pk, [...(personen.get(r.pk) || []), r]);
+  return Promise.all([...personen.values()].map(async (rs) => {
+    const wie = rs[0].wie || "Iemand", fotos = [...new Set(rs.map((r) => r.photo))];
+    const n = (soort) => new Set(rs.filter((r) => r.soort === soort).map((r) => r.photo)).size;
+    const l = n("likes"), d = n("downloads"), zoveel = (x) => (x === 1 ? "een foto" : `${x} foto's`);
+    const titels = await Promise.all([...new Set(rs.map((r) => r.album))].map((a) => albumTitle(env, a)));
+    return {
+      title: l ? `❤️ ${wie} vond ${zoveel(l)} leuk${d ? ` en downloadde er ${d}` : ""}` : `⬇️ ${wie} downloadde ${zoveel(d)}`,
+      message: (fotos.length === 1 ? `${names[fotos[0]] || `Foto ${fotos[0].split("/")[1]}`} · ` : "") + titels.join(", "),
+      tag: `b-${rs[0].pk}-${laatst}`,
+      click: fotos.length === 1 ? photoUrl(env, fotos[0]) : `${env.SITE_URL}beheer/`,
+    };
+  }));
+}
+
 export default {
+  async scheduled(event, env) {
+    if (env.BUNDEL !== "on") return [];
+    const berichten = await bundel(env, event.scheduledTime);
+    for (const b of berichten) await notify(env, b);
+    return berichten; // voor de test
+  },
 
   async fetch(req, env, ctx) {
     const origin = req.headers.get("Origin") || "";
