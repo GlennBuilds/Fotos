@@ -81,6 +81,17 @@ test("koppelcode: hooguit tien pogingen, ook tegelijk, en daarna niet meer te ge
   assert.equal((await koppel("123456")).status, 400); // goed geraden na tien fouten telt niet meer
 });
 
+test("hetzelfde toestel mag zich steeds opnieuw aanmelden voor meldingen", async () => {
+  const meld = (subscription, sleutel = "sleutel") => call("POST", "/owner/subscribe", { subscription }, {}, { Authorization: `Bearer ${sleutel}` });
+  const toestel = (auth) => ({ endpoint: "https://push.example/1", keys: { p256dh: "p", auth } });
+  assert.equal((await meld(toestel("oud"), "fout")).status, 401);
+  assert.equal((await meld({ endpoint: "https://push.example/1" })).status, 400);
+  assert.equal((await meld(toestel("oud"))).status, 200);
+  assert.equal((await meld(toestel("nieuw"))).status, 200);
+  assert.deepEqual((await env.DB.prepare("SELECT endpoint, auth FROM push_subs").all()).results, [{ endpoint: "https://push.example/1", auth: "nieuw" }]);
+  await env.DB.prepare("DELETE FROM push_subs").run(); // anders proberen de volgende tests echt te versturen
+});
+
 test("bundel: één melding per persoon, pas als het stil is", async () => {
   const aan = { BUNDEL: "on", DOWNLOADS: "on" }, T = Date.now(), A = "2026-01-01-test";
   const cron = (ts, extra = aan) => worker.scheduled({ scheduledTime: ts }, { ...env, ...extra });

@@ -487,10 +487,7 @@ def build(force=False):
         newer = albums[i - 1] if i > 0 else None
         older = albums[i + 1] if i + 1 < len(albums) else None
         write_album(site, base, a, newer, older)
-    for d in (OUT / "album").glob("*") if (OUT / "album").exists() else []:
-        if d.is_dir() and d.name not in live:
-            shutil.rmtree(d)
-    for d in (OUT / "img").glob("*") if (OUT / "img").exists() else []:
+    for d in [*(OUT / "album").glob("*"), *(OUT / "img").glob("*")]:
         if d.is_dir() and d.name not in live:
             shutil.rmtree(d)
     write_home(site, base, albums)
