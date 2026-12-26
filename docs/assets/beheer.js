@@ -91,7 +91,10 @@
     }
     if (sub && Notification.permission === "granted") {
       // de Worker kan dit toestel missen (verbinding weg tijdens het aanzetten): elke keer opnieuw aanmelden, dubbel kan niet
-      api("/owner/subscribe", { method: "POST", body: { subscription: sub.toJSON() } }).catch(() => { /* volgende keer */ });
+      api("/owner/subscribe", { method: "POST", body: { subscription: sub.toJSON() } }).catch(() => {
+        const s = $("#setup summary"); // weg als de koppeling verlopen is
+        if (s) s.textContent = "Aanmelden voor meldingen lukte niet. Vernieuw de pagina om het nog eens te proberen.";
+      });
       // alles staat goed: één rustige regel onderaan, het overzicht staat bovenaan
       box.classList.add("quiet");
       box.innerHTML = `<details><summary><i class="ok" aria-hidden="true"></i>Meldingen staan aan</summary>
