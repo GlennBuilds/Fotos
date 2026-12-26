@@ -161,21 +161,21 @@ def shot_key(path):
         return None
 
 
-def check_kept(slug, old, picked):
+def check_kept(slug, old, picked, gone_films):
     """Likes en gedeelde links hangen aan het fotonummer: stop als een foto verdwijnt of een nummer een andere foto wordt."""
     from PIL import Image
-    gone = [pid for pid in old if pid not in picked]
+    gone = [pid for pid in old if pid not in picked] + gone_films
     moved = []
     for pid, (f, _) in picked.items():
         prev = old.get(pid)
-        if prev and prev.get("taken") and prev.get("src_mtime") != int(f.stat().st_mtime):
-            with Image.open(f) as im:
-                if exif_info(im).get("taken") != prev["taken"]:
+        if prev and prev.get("src_mtime") != int(f.stat().st_mtime):
+            with Image.open(f) as im:  # zonder opnametijd (WhatsApp) is niet te zien of het dezelfde foto is
+                if not prev.get("taken") or exif_info(im).get("taken") != prev["taken"]:
                     moved.append(pid)
     if gone or moved:
         sys.exit(f"{slug}: gestopt, niets gewijzigd."
                  + (f"\n  verdwenen: {', '.join(gone)}" if gone else "")
-                 + (f"\n  andere opnametijd onder hetzelfde nummer: {', '.join(moved)}" if moved else "")
+                 + (f"\n  misschien een andere foto onder hetzelfde nummer: {', '.join(moved)}" if moved else "")
                  + f"\n  Klopt dit? Draai dan: fotosite.py sync {slug} --force")
 
 
@@ -190,7 +190,8 @@ def sync_album(album, force=False):
     img_dir = OUT / "img" / slug
     img_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = DATA / f"{slug}.json"
-    old = {p["id"]: p for p in load_json(manifest_path, {"photos": []})["photos"]}
+    man = load_json(manifest_path, {"photos": []})
+    old = {p["id"]: p for p in man["photos"]}
 
     jpgs = lambda d: sorted(p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
     files = jpgs(src)
@@ -221,14 +222,21 @@ def sync_album(album, force=False):
     van, films = {}, []
     for naam in album.get("bijdragen", []):
         d = ROOT / "bijdragen" / slug / naam
-        if not d.is_dir():
-            sys.exit(f"{slug}: map met foto's van {naam} niet gevonden: {d}")
-        for f in jpgs(d):
-            pid = slugify(f.stem)
-            picked[pid], van[pid] = (f, 0), naam
-        films += [{"id": slugify(f.stem), "van": naam, "file": f} for f in sorted(d.glob("*.mp4"))]
+        inhoud = sorted(p for p in d.iterdir() if not p.name.startswith(".")) if d.is_dir() else []
+        if not inhoud:
+            sys.exit(f"{slug}: geen foto's van {naam} gevonden in {d}")
+        for f in inhoud:
+            pid, soort = slugify(f.stem), f.suffix.lower()
+            if soort not in (".jpg", ".jpeg", ".mp4"):
+                sys.exit(f"{slug}: {f.name} van {naam} kan zo niet op de site, zet het eerst om naar jpg of mp4. Niets gewijzigd.")
+            if pid in picked or any(x["id"] == pid for x in films):
+                sys.exit(f"{slug}: twee bestanden met nummer {pid}, de tweede is {f.name} van {naam}. Niets gewijzigd.")
+            if soort == ".mp4":
+                films.append({"id": pid, "van": naam, "file": f})
+            else:
+                picked[pid], van[pid] = (f, 0), naam
     if not force:
-        check_kept(slug, old, picked)
+        check_kept(slug, old, picked, [x["id"] for x in man.get("films", []) if x["id"] not in {f["id"] for f in films}])
 
     photos = []
     for pid, (f, r) in picked.items():

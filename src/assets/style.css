@@ -5,7 +5,7 @@
 @font-face { font-family: "Gilda Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("gilda-latin.woff2") format("woff2"); }
 
 :root {
-  --paper: #eeece7; --sheet: #f9f8f5; --paper-2: #e0ddd6; --sand: #d3cfc5; --ink: #211e1a; --ink-2: #5e584f; --ink-3: #635d54; --line: #928b7f;
+  --paper: #eeece7; --sheet: #f9f8f5; --paper-2: #e0ddd6; --ink: #211e1a; --ink-2: #5e584f; --ink-3: #635d54; --line: #928b7f;
   --bos: #d9d4c9; --bos-ink: #3d372e; --water: #211e1a; --weg: #b3202b; --weg-licht: #ee6a6f; --dark: #141210; --dark-ink: #f0ebe2;
   --ink-rgb: 33, 30, 26; --dark-rgb: 20, 18, 16;
   --hair: rgba(var(--ink-rgb), .16); --rule: 1px solid var(--line); --radius: 2px; --soft: none; --row-h: 390px;

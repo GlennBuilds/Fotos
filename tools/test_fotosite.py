@@ -83,6 +83,24 @@ assert [(p["id"], p.get("van")) for p in ps] == [(i, None) for i in eigen] + [("
 assert not fs.pick_cover(album, ps).get("van")
 assert stopt(fs.sync_album, {**album, "bijdragen": ["Onbekend"]})
 
+bob = t / "bijdragen/2026-01-01-x/Bob"
+met = {**album, "bijdragen": ["Bob", "An"]}
+eerst = staat()
+for naam in ("bob-3.HEIC", "bob-3.png", "bob-film-1.MOV", "bob-2.jpg"):  # kan niet op de site, of nummer 2 dubbel
+    (bob / naam).write_bytes(b"x")
+    assert stopt(fs.sync_album, met) and staat() == eerst, naam
+    (bob / naam).unlink()
+Image.new("RGB", (40, 60), "green").save(bob / "bob-2.jpeg")  # zonder opnametijd: kan een andere foto zijn
+os.utime(bob / "bob-2.jpeg", (5000, 5000))
+assert stopt(fs.sync_album, met) and staat() == eerst
+fs.sync_album(met, force=True)
+(t / "bijdragen/2026-01-01-x/Leeg").mkdir()
+assert stopt(fs.sync_album, {**met, "bijdragen": ["Bob", "An", "Leeg"]})
+m = fs.DATA / "2026-01-01-x.json"
+m.write_text(json.dumps({**json.loads(m.read_text()), "films": [{"id": "bob-film-1", "van": "Bob"}]}))  # stond online, nu niet meer in de map
+assert stopt(fs.sync_album, met)
+fs.sync_album(met, force=True)
+
 args = argparse.Namespace(folder="typfout", title="T", place=None, category=None, description=None, slug="2026-01-02-t", cover=None, min_rating=3)
 assert stopt(fs.cmd_add, args) and not fs.CATALOG.exists()
 args.folder = "map"

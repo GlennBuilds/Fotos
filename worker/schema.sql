@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS likes (
   PRIMARY KEY (photo, client)
 );
 CREATE INDEX IF NOT EXISTS likes_album ON likes (album);
+CREATE INDEX IF NOT EXISTS likes_created ON likes (created);
 
 CREATE TABLE IF NOT EXISTS comments (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,

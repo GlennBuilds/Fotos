@@ -3,9 +3,10 @@
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const mem = {}; // opslag geblokkeerd (geen cookies): onthouden zolang de pagina open is
   const store = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privémodus */ } },
+    get(k) { let v = null; try { v = localStorage.getItem(k); } catch (e) { /* geblokkeerd */ } return v ?? mem[k] ?? null; },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } },
   };
   const SITE = JSON.parse($("#site-data").textContent);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -94,7 +95,6 @@
     const sub = $(".home .subtitle"), subText = sub && sub.textContent;
     const plural = (k, one, more) => `${k}\u00a0${k === 1 ? one : more}`;
     cards.forEach((c) => { c.dataset.href = c.getAttribute("href"); try { c._sp = JSON.parse(c.dataset.sp || "[]"); } catch (e) { c._sp = []; } });
-    years.forEach((y) => { const sm = $(".year-h small", y); if (sm) sm.dataset.all = sm.textContent; });
     function apply() {
       const term = norm((q && q.value || "").trim());
       let shown = 0;
@@ -113,11 +113,7 @@
         }
         c.setAttribute("href", hits.length ? `${c.dataset.href}#${hits[0][1]}` : c.dataset.href);
       });
-      years.forEach((y) => {
-        const k = $$(".card:not([hidden])", y).length, sm = $(".year-h small", y);
-        y.hidden = !k;
-        if (sm) sm.textContent = term || cat ? plural(k, "album", "albums") : sm.dataset.all;
-      });
+      years.forEach((y) => { y.hidden = !$(".card:not([hidden])", y); });
       if (sub) sub.textContent = term || cat ? `${plural(shown, "album", "albums")} gevonden` : subText;
       $("#empty").hidden = shown > 0;
       if (!shown) $("#empty p").textContent = term ? `Niets gevonden voor “${q.value.trim()}”. Staat het goed gespeld?` : "Geen albums gevonden.";
@@ -166,14 +162,17 @@
       if (im.complete) failed(); // al mislukt voordat dit script draaide
     });
 
-    /* filmpjes van anderen: in één keer ophalen bij uitklappen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet.
-       shortcut: het hele filmpje komt binnen bij uitklappen; bij lange filmpjes pas ophalen na een tik */
-    $$(".maker").forEach((m) => m.addEventListener("toggle", () => {
-      if (m.open) $$(".filmpje:not([src])", m).forEach((v) => fetch(v.dataset.src)
+    /* filmpjes van anderen: in één keer ophalen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet.
+       Pas als het filmpje (bijna) in beeld is: door de foto's vegen klapt het vak ook open.
+       shortcut: het hele filmpje komt dan binnen; bij lange filmpjes pas ophalen na een tik */
+    const filmZicht = new IntersectionObserver((xs) => xs.filter((x) => x.isIntersecting).forEach(({ target: v }) => {
+      filmZicht.unobserve(v);
+      fetch(v.dataset.src)
         .then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); })
         .then((b) => { v.src = URL.createObjectURL(b); })
-        .catch(() => { /* volgende keer uitklappen opnieuw */ }));
-    }));
+        .catch(() => setTimeout(() => filmZicht.observe(v), 5000)); // straks opnieuw, als het dan nog in beeld is
+    }), { rootMargin: "300px 0px" });
+    $$(".filmpje").forEach((v) => filmZicht.observe(v));
 
     /* albumtitel in de menubalk zodra de grote titel uit beeld is */
     const bigTitle = $(".album-head h1"), topbar = $(".topbar");
@@ -326,13 +325,11 @@
     async function loadWho() {
       if (!ownerToken || !state.on) return;
       try {
-        const r = await fetch(API + "/owner/overview", { headers: { Authorization: `Bearer ${ownerToken}` } });
+        const r = await fetch(API + "/owner/timeline", { headers: { Authorization: `Bearer ${ownerToken}` } });
         if (!r.ok) return;
         const d = await r.json();
         Object.keys(who).forEach((k) => delete who[k]);
-        d.likes.filter((x) => x.album === A.slug).forEach((x) => String(x.fotos || "").split(",").forEach((f) => {
-          if (f) (who[`${A.slug}/${f}`] = who[`${A.slug}/${f}`] || []).push(x.wie);
-        }));
+        d.likes.forEach((x) => (who[x.photo] = who[x.photo] || []).push(x.wie || "Anoniem"));
         paintActions();
       } catch (e) { /* niet erg */ }
     }
@@ -1036,7 +1033,10 @@
         return;
       }
       const i = photos.findIndex((p) => `#${p.id}` === location.hash);
-      if (i < 0) { pushed = false; close(true); setTimeout(() => { if (lb.hidden) history.scrollRestoration = "auto"; }, 500); } // later, want Safari zet de oude plek pas hierna terug else if (lb.hidden) { pushed = true; open(i); } else show(i);
+      if (i < 0) {
+        pushed = false; close(true);
+        setTimeout(() => { if (lb.hidden) history.scrollRestoration = "auto"; }, 500); // later, want Safari zet de oude plek pas hierna terug
+      } else if (lb.hidden) { pushed = true; open(i); } else show(i, true);
     });
 
     loadStats();

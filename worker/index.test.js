@@ -62,6 +62,25 @@ test("beheer alleen met sleutel, en een grens per IP-adres", async () => {
   assert.equal((await call("POST", "/like", { photo: FOTO, client: "toestel-d4", like: true }, vol)).status, 429);
 });
 
+test("koppelcode: hooguit tien pogingen, ook tegelijk, en daarna niet meer te gebruiken", async () => {
+  const code = (tot, keer) => env.DB.batch([
+    env.DB.prepare("INSERT OR REPLACE INTO meta VALUES ('pair_code', ?)").bind(`123456|${tot}|${keer}`),
+    env.DB.prepare("INSERT OR REPLACE INTO meta VALUES ('pair_tries', '0')"),
+  ]);
+  const koppel = (c) => call("POST", "/owner/pair", { code: c });
+  await code(Date.now() - 1, 1);
+  assert.equal((await koppel("123456")).status, 400); // verlopen
+  await code(Date.now() + 60000, 2);
+  const { token } = await koppel("123456");
+  assert.equal((await call("GET", "/owner/activity", null, {}, { Authorization: `Bearer ${token}` })).status, 200);
+  assert.equal((await koppel("123456")).status, 200);
+  assert.equal((await koppel("123456")).status, 400); // twee keer gebruikt, dus op
+  await code(Date.now() + 60000, 1);
+  const fout = await Promise.all(Array.from({ length: 40 }, () => koppel("000000")));
+  assert.equal(fout.filter((r) => r.error === "Onjuiste koppelcode.").length, 10);
+  assert.equal((await koppel("123456")).status, 400); // goed geraden na tien fouten telt niet meer
+});
+
 test("bundel: één melding per persoon, pas als het stil is", async () => {
   const aan = { BUNDEL: "on", DOWNLOADS: "on" }, T = Date.now(), A = "2026-01-01-test";
   const cron = (ts, extra = aan) => worker.scheduled({ scheduledTime: ts }, { ...env, ...extra });

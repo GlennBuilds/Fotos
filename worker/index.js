@@ -235,7 +235,7 @@ export default {
         ctx.waitUntil(albumTitle(env, album).then((t) => notify(env, {
           title: `💬 ${name} · ${t}`,
           message: text,
-          tag: `c-${photo}`,
+          tag: `c-${r.meta.last_row_id}`,
           click: photoUrl(env, photo),
         })).catch(() => {}));
         return json(200, { comment: { id: r.meta.last_row_id, name, text, created: now } });
@@ -248,13 +248,12 @@ export default {
         const code = String(b.code || "").replace(/\D/g, "");
         const stored = await db.prepare("SELECT value FROM meta WHERE key='pair_code'").first("value");
         const [want, exp, usesLeft] = String(stored || "").split("|");
-        const tries = Number(await db.prepare("SELECT value FROM meta WHERE key='pair_tries'").first("value")) || 0;
-        if (!want || Date.now() > Number(exp) || tries >= 10) return json(400, { error: "Deze koppelcode is verlopen of al gebruikt. Vraag een nieuwe aan." });
-        if (code !== want) {
-          await db.prepare("INSERT INTO meta (key, value) VALUES ('pair_tries', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-            .bind(String(tries + 1)).run();
-          return json(400, { error: "Onjuiste koppelcode." });
-        }
+        const verlopen = () => json(400, { error: "Deze koppelcode is verlopen of al gebruikt. Vraag een nieuwe aan." });
+        if (!want || Date.now() > Number(exp)) return verlopen();
+        // eerst tellen, dan pas nakijken: ook veel pogingen tegelijk komen niet boven de tien uit
+        const tries = await db.prepare("INSERT INTO meta (key, value) VALUES ('pair_tries', '1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1 RETURNING value").first("value");
+        if (Number(tries) > 10) return verlopen();
+        if (code !== want) return json(400, { error: "Onjuiste koppelcode." });
         const token = b64u(crypto.getRandomValues(new Uint8Array(32)));
         await db.batch([
           db.prepare("INSERT INTO owners (token_hash, label, created) VALUES (?,?,?)")
@@ -303,6 +302,7 @@ export default {
           const dl = env.DOWNLOADS === "on" ? await db.prepare("SELECT COUNT(*) AS n FROM downloads WHERE created>?").bind(since).first("n") : 0;
           return json(200, { likes: l.results[0].n, comments: c.results[0].n, downloads: dl });
         }
+        // alleen nog voor sites met een oude app.js; weg zodra beide sites /owner/timeline gebruiken (sinds 26-12)
         if (req.method === "GET" && route === "/overview") {
           const [l, c] = await db.batch([
             db.prepare("SELECT l.album, COALESCE(MAX(c.name), 'Anoniem') AS wie, MIN(l.client) AS client, COUNT(DISTINCT l.photo) AS likes, MAX(l.created) AS laatst, " +
