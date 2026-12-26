@@ -14,7 +14,7 @@ import fotosite as fs
 tmp = tempfile.TemporaryDirectory()
 t = Path(tmp.name)
 fs.ICLOUD, fs.OUT, fs.DATA, fs.CATALOG = t / "icloud", t / "docs", t / "data", t / "albums.json"
-fs.build = lambda: None
+echte_build, fs.build = fs.build, lambda: None
 src = fs.ICLOUD / "map"
 src.mkdir(parents=True)
 album = {"slug": "2026-01-01-x", "source": "map"}
@@ -106,6 +106,35 @@ assert stopt(fs.cmd_add, args) and not fs.CATALOG.exists()
 args.folder = "map"
 fs.cmd_add(args)
 assert [a["slug"] for a in json.loads(fs.CATALOG.read_text())] == ["2026-01-02-t"]
+
+# een album dat uit de lijst valt, verdwijnt niet vanzelf van de site
+fs.SITE = t / "site.json"
+fs.SITE.write_text(json.dumps({"title": "T", "owner": "Test", "base_url": "http://x/"}))
+echte_build()
+lijst = fs.CATALOG.read_text()
+fs.CATALOG.write_text("[]")
+eerst = staat()
+assert stopt(echte_build) and staat() == eerst
+echte_build(force=True)
+assert not (fs.OUT / "album/2026-01-02-t").exists() and not (fs.OUT / "img/2026-01-02-t").exists()
+fs.CATALOG.write_text(lijst)
+
+# soortenlijst: niveaus en reeksen; een lijst zonder tabs wist de namen niet
+fs.DETS = t / "dets"
+dets = fs.DETS / "s.json"
+fs.save_json(dets, {"fotos": {"1": {"sci": "Oud", "niveau": "Soort", "url": "http://soort"}}, "zelfde_vondst": {"9": "1"}})
+tsv = t / "lijst.tsv"
+eerst = dets.read_text()
+tsv.write_text("1  Mycena inclinata  Fraaisteelmycena  Research Grade\n")
+det = argparse.Namespace(slug="s", lijst=str(tsv))
+assert stopt(fs.cmd_determinaties, det) and dets.read_text() == eerst
+tsv.write_text("Foto\tnaam\tnl\tstatus\n1\tMycena inclinata\tFraaisteelmycena\tResearch Grade\n2-3\tInsecta (Klasse)\t-\tNeeds ID\n")
+fs.cmd_determinaties(det)
+nu = json.loads(dets.read_text())
+assert {k: (v["sci"], v["nl"], v["niveau"], v["url"], v["zeker"]) for k, v in nu["fotos"].items()} == {
+    "1": ("Mycena inclinata", "Fraaisteelmycena", "Soort", "http://soort", True),
+    "2": ("Insecta", "", "Klasse", "", False), "3": ("Insecta", "", "Klasse", "", False)}
+assert nu["zelfde_vondst"] == {"9": "1"}
 print("ok")
 
 # raster met ritme: alle foto's precies één keer, geen staande foto alleen als het anders kan

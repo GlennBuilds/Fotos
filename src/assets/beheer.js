@@ -39,7 +39,7 @@
     catch (e) { throw new Error("Geen verbinding. Probeer het zo nog eens."); }
     let d = {};
     try { d = await r.json(); } catch (e) { /* */ }
-    if (r.status === 401) { expired = !!token; token = null; store.del("fa_owner"); }
+    if (r.status === 401 && token) { expired = true; token = null; store.del("fa_owner"); }
     if (!r.ok) throw new Error(d.error || "Er ging iets mis.");
     return d;
   }
@@ -90,6 +90,8 @@
       return;
     }
     if (sub && Notification.permission === "granted") {
+      // de Worker kan dit toestel missen (verbinding weg tijdens het aanzetten): elke keer opnieuw aanmelden, dubbel kan niet
+      api("/owner/subscribe", { method: "POST", body: { subscription: sub.toJSON() } }).catch(() => { /* volgende keer */ });
       // alles staat goed: één rustige regel onderaan, het overzicht staat bovenaan
       box.classList.add("quiet");
       box.innerHTML = `<details><summary><i class="ok" aria-hidden="true"></i>Meldingen staan aan</summary>

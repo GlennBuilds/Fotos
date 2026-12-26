@@ -435,7 +435,7 @@ def json_for_script(obj):
     return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
 
 
-def build():
+def build(force=False):
     site = load_json(SITE, {})
     site["_v"] = dt.datetime.now().strftime("%Y%m%d%H%M")
     base = site["base_url"].rstrip("/") + "/"
@@ -462,8 +462,14 @@ def build():
         albums.append({**a, "photos": photos, "films": man.get("films", []), "first": first, "last": last, "cover_p": cover,
                        "date_label": date_range_label(first, last)})
     albums.sort(key=lambda a: a["first"], reverse=True)
+    live = {a["slug"] for a in albums}
+    weg = sorted(d.name for d in (OUT / "album").glob("*") if d.is_dir() and d.name not in live)
+    if weg and not force:  # gedeelde links en likes hangen aan het album
+        sys.exit(f"Gestopt, niets gebouwd. Deze albums staan op de site maar niet (meer) in de lijst, of zonder foto's: {', '.join(weg)}"
+                 "\n  Klopt dit? Draai dan build of publish met --force")
 
     # assets
+    shutil.rmtree(OUT / "assets", ignore_errors=True)  # anders blijven oude lettertypes e.d. voor altijd meegaan
     (OUT / "assets").mkdir(parents=True, exist_ok=True)
     for f in (SRC / "assets").iterdir():
         if f.is_file():
@@ -477,12 +483,10 @@ def build():
 
     site["_paper"] = re.search(r"--paper: (#\w+)", (SRC / "assets/style.css").read_text("utf-8"))[1]
     # album pages
-    live = set()
     for i, a in enumerate(albums):
         newer = albums[i - 1] if i > 0 else None
         older = albums[i + 1] if i + 1 < len(albums) else None
         write_album(site, base, a, newer, older)
-        live.add(a["slug"])
     for d in (OUT / "album").glob("*") if (OUT / "album").exists() else []:
         if d.is_dir() and d.name not in live:
             shutil.rmtree(d)
@@ -703,7 +707,6 @@ def write_album(site, base, a, newer, older):
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
     alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older or site.get("overzicht") else ""
-    # afsluiting: de zon van het logo gaat onder (app.js zet "set" zodra dit in beeld komt)
     end = (f'<section class="album-end"><p>Dat waren alle {fotos(len(photos))}</p>'
            f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
     c = a["cover_p"]
@@ -857,6 +860,8 @@ def cmd_determinaties(args):
                 fotos[pid]["verborgen"] = True
             n += 1
             print(f"  foto {pid}: {nl or sci} ({niveau}, {status}){'' if url or niveau != 'Soort' or removed else ' – geen soortpagina gevonden'}")
+    if not fotos:
+        sys.exit(f"Geen enkele naam gevonden in {args.lijst}. Niets gewijzigd. Zijn de kolommen met tabs gescheiden?")
     gone = sorted(set(old) - set(fotos), key=int)
     if gone:
         print(f"  niet meer in de lijst, naam vervalt: {', '.join(gone)}")
@@ -901,7 +906,7 @@ def publish_cloudflare(site, args):
 
 def cmd_publish(args):
     cmd_sync(argparse.Namespace(slug=None, force=False))
-    build()
+    build(args.force)
     site = load_json(SITE, {})
     if (ROOT / "wrangler.jsonc").exists():
         return publish_cloudflare(site, args)
@@ -937,10 +942,12 @@ def main():
     s = sp.add_parser("sync")
     s.add_argument("slug", nargs="?")
     s.add_argument("--force", action="store_true")
-    sp.add_parser("build")
+    b = sp.add_parser("build")
+    b.add_argument("--force", action="store_true", help="albums die uit de lijst zijn, echt van de site halen")
     sv = sp.add_parser("serve")
     sv.add_argument("--port", type=int, default=8765)
     pb = sp.add_parser("publish")
+    pb.add_argument("--force", action="store_true", help="albums die uit de lijst zijn, echt van de site halen")
     pb.add_argument("-m", "--message", default="Fotoalbum bijgewerkt")
     args = ap.parse_args()
     if args.cmd == "add":
@@ -950,7 +957,7 @@ def main():
     elif args.cmd == "determinaties":
         cmd_determinaties(args)
     elif args.cmd == "build":
-        build()
+        build(args.force)
     elif args.cmd == "serve":
         from devserver import serve
         serve(OUT, args.port, ROOT)

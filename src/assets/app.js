@@ -402,7 +402,7 @@
       spBox.hidden = !p.sp;
       if (p.sp) {
         const lvl = (p.sp.niveau || "").toLowerCase();
-        const kind = { geslacht: "Geslacht", soortgroep: "Soortgroep", familie: "Familie", orde: "Orde", sectie: "Sectie", groep: "Groep" }[lvl] || "Soort";
+        const kind = { geslacht: "Geslacht", soortgroep: "Soortgroep", familie: "Familie", orde: "Orde", klasse: "Klasse", sectie: "Sectie", groep: "Groep" }[lvl] || "Soort";
         const how = p.sp.bron === "iNaturalist"
           ? (p.sp.zeker ? "naam bevestigd door kenners op iNaturalist" : "naam nog niet bevestigd door kenners")
           : `${p.sp.zeker ? "zeker" : "onzeker"} gedetermineerd op waarneming.nl`;

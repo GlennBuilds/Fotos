@@ -1,5 +1,7 @@
 .venv/
 .dev/
+# originelen van anderen (met locatie)
+bijdragen/
 .DS_Store
 __pycache__/
 # Projectnotities blijven lokaal (repo is openbaar)
