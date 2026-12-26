@@ -17,7 +17,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLUG = "2026-01-01-x"
 
 # draait in de pagina, vóór app.js; met ?dicht is de opslag van de browser geblokkeerd
-STAPPEN = """<script>
+STAPPEN = """<style>.filmpje { margin-top: 3000px }</style><script>
 if (location.search === "?dicht") for (const k of ["getItem", "setItem"]) Storage.prototype[k] = () => { throw new Error("dicht"); };
 const $ = (s) => document.querySelector(s), meld = (x) => fetch("/api/klaar", { method: "POST", body: JSON.stringify(x) });
 const tot = (wat, f) => new Promise((ok, mis) => {
@@ -29,6 +29,8 @@ const toont = (id) => { // de foto staat open én is de foto die je in beeld zie
   return $(".lb").classList.contains("show") && location.hash === "#" + id && Math.abs(b.scrollLeft - i * (b.clientWidth + 20)) < 2;
 };
 const PHOTOS = ["1", "2", "bob-1"];
+const film = () => performance.getEntriesByType("resource").some((r) => r.name.endsWith(".mp4"));
+const kruisje = async (wat) => { $(".lb-close").click(); await tot(wat, () => $(".lb").hidden && !location.hash); };
 addEventListener("error", (e) => meld(e.message));
 addEventListener("load", async () => {
   try {
@@ -40,10 +42,22 @@ addEventListener("load", async () => {
     await tot("vooruit opent hem weer", () => toont("2"));
     location.hash = "#1";
     await tot("andere foto via een link", () => toont("1"));
-    history.back(); history.back();
-    await tot("weer dicht", () => $(".lb").hidden);
+    await kruisje("kruisje gaat terug tot het album");
+    $('.tile[data-id="2"]').click();
+    await tot("foto opnieuw openen", () => toont("2"));
+    $(".lb-act.info").click();
+    await tot("paneel open", () => $(".lb").classList.contains("panel-open"));
+    location.hash = "#1";
+    await tot("link met het paneel open", () => toont("1"));
+    history.back();
+    await tot("terug sluit alleen het paneel", () => !$(".lb").classList.contains("panel-open") && toont("1"));
+    await kruisje("kruisje na het paneel");
     location.hash = "#bob-1";
     await tot("foto uit een melding", () => toont("bob-1") && $(".lb-title").textContent === "Foto van Bob");
+    $(".lb-act.info").click();
+    await tot("paneel open na een melding", () => $(".lb").classList.contains("panel-open"));
+    history.back();
+    await tot("terug sluit ook dan alleen het paneel", () => !$(".lb").classList.contains("panel-open") && toont("bob-1"));
     $(".lb-act.like").click();
     await tot("vraag om je naam", () => !$(".lb-ask").hidden);
     $(".lb-ask input").value = "Oma"; $(".lb-ask-card").requestSubmit();
@@ -52,7 +66,11 @@ addEventListener("load", async () => {
     await tot("vorige foto", () => toont("2"));
     $(".lb-act.like").click();
     await tot("tweede like zonder nieuwe vraag", () => $(".lb-act.like").ariaPressed === "true" && $(".lb-ask").hidden);
+    await kruisje("kruisje na liken");
     await new Promise((r) => setTimeout(r, 300));
+    if (!$(".maker").open || film()) throw new Error("filmpje opgehaald terwijl het niet in beeld is");
+    $(".filmpje").scrollIntoView();
+    await tot("filmpje ophalen in beeld", film);
     meld("goed");
   } catch (e) { meld(e.message); }
 });
@@ -94,15 +112,18 @@ for f in (fs.ICLOUD / "map/A-1.jpg", fs.ICLOUD / "map/A-2.jpg", bob / "bob-1.jpg
 fs.save_json(fs.CATALOG, [{"slug": SLUG, "source": "map", "title": "Proef", "min_rating": 0, "bijdragen": ["Bob"]}])
 fs.save_json(fs.SITE, {"title": "Proef", "owner": "Test", "base_url": "http://localhost/", "api": "x", "naamplicht": True})
 fs.cmd_sync(argparse.Namespace(slug=None, force=False))
+m = fs.DATA / f"{SLUG}.json"
+fs.save_json(m, {**fs.load_json(m, {}), "films": [{"id": "bob-film-1", "van": "Bob"}]})  # het filmpje zelf hoeft niet te bestaan
 fs.build()
 pagina = fs.OUT / "album" / SLUG / "index.html"
 pagina.write_text(pagina.read_text("utf-8").replace("</body>", STAPPEN + "</body>"), "utf-8")
+ThreadingHTTPServer.request_queue_size = 128  # anders valt er op een drukke Mac een bestand weg
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(fs.OUT)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
     for vraag in ("", "?dicht"):
         likes.clear(), uitslag.clear(), klaar.clear()
-        chrome = subprocess.Popen([CHROME, "--headless=new", f"--user-data-dir={t / ('chrome' + vraag[1:])}", "--no-first-run",
+        chrome = subprocess.Popen([CHROME, "--headless=new", f"--user-data-dir={t / ('chrome' + vraag[1:])}", "--no-first-run", "--window-size=500,900",  # smal: het paneel werkt zoals op een telefoon
                                    f"http://localhost:{server.server_port}/album/{SLUG}/{vraag}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         klaar.wait(40)
         chrome.terminate()

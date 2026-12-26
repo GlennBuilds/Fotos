@@ -242,7 +242,7 @@
     if (SITE.delen === false) { el.share.hidden = true; lb.classList.add("no-share"); } // dan staat info gewoon in de balk
     el.form.elements.name.value = store.get("fa_name") || "";
 
-    let cur = -1, pushed = false, panelPushed = false, lastFocus = null, panelMode = null;
+    let cur = -1, pushed = false, panelPushed = false, closing = false, lastFocus = null, panelMode = null;
     const oneDay = new Set(photos.filter((p) => !p.van).map((p) => (p.taken || "").slice(0, 10))).size === 1;
 
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
@@ -325,11 +325,13 @@
     async function loadWho() {
       if (!ownerToken || !state.on) return;
       try {
-        const r = await fetch(API + "/owner/timeline", { headers: { Authorization: `Bearer ${ownerToken}` } });
+        const r = await fetch(API + "/owner/overview", { headers: { Authorization: `Bearer ${ownerToken}` } });
         if (!r.ok) return;
         const d = await r.json();
         Object.keys(who).forEach((k) => delete who[k]);
-        d.likes.forEach((x) => (who[x.photo] = who[x.photo] || []).push(x.wie || "Anoniem"));
+        d.likes.filter((x) => x.album === A.slug).forEach((x) => String(x.fotos || "").split(",").forEach((f) => {
+          if (f) (who[`${A.slug}/${f}`] = who[`${A.slug}/${f}`] || []).push(x.wie);
+        }));
         paintActions();
       } catch (e) { /* niet erg */ }
     }
@@ -533,7 +535,7 @@
       }
       setTimeout(() => { if (lb.classList.contains("show")) return; lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
       el.menu.hidden = true;
-      if (!fromPop && pushed) { pushed = false; history.go(panelPushed ? -2 : -1); }
+      if (!fromPop && pushed) { closing = true; history.back(); } // popstate gaat door tot het album zelf
       else if (!fromPop) history.replaceState(null, "", location.pathname + location.search);
       pushed = panelPushed = false;
       (t || lastFocus).focus({ preventScroll: true });
@@ -1026,13 +1028,17 @@
       else if (e.key === "Escape") { if (!el.menu.hidden) el.menu.hidden = true; else if (isZoomed()) zReset(true); else if (panelMode && narrow()) setPanel(null); else close(); }
       else if (e.key.toLowerCase() === "l") toggleLike();
     });
-    window.addEventListener("popstate", () => {
-      if (panelPushed && !lb.hidden) { // terug met het vel open: alleen het vel dicht
+    window.addEventListener("popstate", (e) => {
+      const i = photos.findIndex((p) => `#${p.id}` === location.hash);
+      if (closing && i >= 0) { history.back(); return; }
+      closing = false;
+      const link = i >= 0 && !e.state; // een melding of link, niet de terug- of vooruitknop
+      if (link) history.replaceState({ lb: 1 }, "", location.hash);
+      if (panelPushed && !lb.hidden && !link) { // terug met het vel open: alleen het vel dicht
         panelPushed = false; setPanel(null, true, true);
         try { history.replaceState(history.state, "", `#${photos[cur].id}`); } catch (e) { /* */ }
         return;
       }
-      const i = photos.findIndex((p) => `#${p.id}` === location.hash);
       if (i < 0) {
         pushed = false; close(true);
         setTimeout(() => { if (lb.hidden) history.scrollRestoration = "auto"; }, 500); // later, want Safari zet de oude plek pas hierna terug

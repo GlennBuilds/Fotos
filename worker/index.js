@@ -302,7 +302,6 @@ export default {
           const dl = env.DOWNLOADS === "on" ? await db.prepare("SELECT COUNT(*) AS n FROM downloads WHERE created>?").bind(since).first("n") : 0;
           return json(200, { likes: l.results[0].n, comments: c.results[0].n, downloads: dl });
         }
-        // alleen nog voor sites met een oude app.js; weg zodra beide sites /owner/timeline gebruiken (sinds 26-12)
         if (req.method === "GET" && route === "/overview") {
           const [l, c] = await db.batch([
             db.prepare("SELECT l.album, COALESCE(MAX(c.name), 'Anoniem') AS wie, MIN(l.client) AS client, COUNT(DISTINCT l.photo) AS likes, MAX(l.created) AS laatst, " +
