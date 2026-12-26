@@ -3,9 +3,10 @@
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const mem = {}; // opslag geblokkeerd (geen cookies): onthouden zolang de pagina open is
   const store = {
-    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* privémodus */ } },
+    get(k) { let v = null; try { v = localStorage.getItem(k); } catch (e) { /* geblokkeerd */ } return v ?? mem[k] ?? null; },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } },
   };
   const SITE = JSON.parse($("#site-data").textContent);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -94,7 +95,6 @@
     const sub = $(".home .subtitle"), subText = sub && sub.textContent;
     const plural = (k, one, more) => `${k}\u00a0${k === 1 ? one : more}`;
     cards.forEach((c) => { c.dataset.href = c.getAttribute("href"); try { c._sp = JSON.parse(c.dataset.sp || "[]"); } catch (e) { c._sp = []; } });
-    years.forEach((y) => { const sm = $(".year-h small", y); if (sm) sm.dataset.all = sm.textContent; });
     function apply() {
       const term = norm((q && q.value || "").trim());
       let shown = 0;
@@ -113,11 +113,7 @@
         }
         c.setAttribute("href", hits.length ? `${c.dataset.href}#${hits[0][1]}` : c.dataset.href);
       });
-      years.forEach((y) => {
-        const k = $$(".card:not([hidden])", y).length, sm = $(".year-h small", y);
-        y.hidden = !k;
-        if (sm) sm.textContent = term || cat ? plural(k, "album", "albums") : sm.dataset.all;
-      });
+      years.forEach((y) => { y.hidden = !$(".card:not([hidden])", y); });
       if (sub) sub.textContent = term || cat ? `${plural(shown, "album", "albums")} gevonden` : subText;
       $("#empty").hidden = shown > 0;
       if (!shown) $("#empty p").textContent = term ? `Niets gevonden voor “${q.value.trim()}”. Staat het goed gespeld?` : "Geen albums gevonden.";
@@ -165,6 +161,18 @@
       window.addEventListener("online", again);
       if (im.complete) failed(); // al mislukt voordat dit script draaide
     });
+
+    /* filmpjes van anderen: in één keer ophalen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet.
+       Pas als het filmpje (bijna) in beeld is: door de foto's vegen klapt het vak ook open.
+       shortcut: het hele filmpje komt dan binnen; bij lange filmpjes pas ophalen na een tik */
+    const filmZicht = new IntersectionObserver((xs) => xs.filter((x) => x.isIntersecting).forEach(({ target: v }) => {
+      filmZicht.unobserve(v);
+      fetch(v.dataset.src)
+        .then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); })
+        .then((b) => { v.src = URL.createObjectURL(b); })
+        .catch(() => setTimeout(() => filmZicht.observe(v), 5000)); // straks opnieuw, als het dan nog in beeld is
+    }), { rootMargin: "300px 0px" });
+    $$(".filmpje").forEach((v) => filmZicht.observe(v));
 
     /* albumtitel in de menubalk zodra de grote titel uit beeld is */
     const bigTitle = $(".album-head h1"), topbar = $(".topbar");
@@ -215,9 +223,9 @@
       <div class="lb-ask" hidden>
         <form class="lb-ask-card" role="alertdialog" aria-modal="true" aria-labelledby="lb-ask-h" aria-describedby="lb-ask-p">
           <h2 id="lb-ask-h">Hoe heet je?</h2>
-          <p id="lb-ask-p">Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt. Alleen ${escHtml(OWNER)} ziet je naam${COMMENTS ? "; bij een reactie zien anderen hem ook" : ""}. Dit vragen we op dit toestel maar één keer.</p>
+          <p id="lb-ask-p">${SITE.naamplicht ? "Vul eerst je naam in, dan kun je foto's leuk vinden en opslaan." : `Dan weet ${escHtml(OWNER)} van wie de like${DOWNLOADS ? " of download" : ""} komt.`} Alleen ${escHtml(OWNER)} ziet je naam.${COMMENTS ? " Bij een reactie zien anderen hem ook." : ""} Dit vragen we op dit toestel maar één keer.</p>
           <input name="n" maxlength="40" placeholder="Je naam" aria-label="Je naam" autocomplete="given-name">
-          <div class="row"><button type="button" class="skip">Niet nu</button><button type="submit" disabled>Klaar</button></div>
+          <div class="row"><button type="button" class="skip">${SITE.naamplicht ? "Annuleer" : "Niet nu"}</button><button type="submit" disabled>Klaar</button></div>
         </form>
       </div>`;
     document.body.append(lb);
@@ -234,13 +242,13 @@
     if (SITE.delen === false) { el.share.hidden = true; lb.classList.add("no-share"); } // dan staat info gewoon in de balk
     el.form.elements.name.value = store.get("fa_name") || "";
 
-    let cur = -1, pushed = false, panelPushed = false, lastFocus = null, panelMode = null;
-    const oneDay = new Set(photos.map((p) => (p.taken || "").slice(0, 10))).size === 1;
+    let cur = -1, pushed = false, panelPushed = false, closing = false, lastFocus = null, panelMode = null;
+    const oneDay = new Set(photos.filter((p) => !p.van).map((p) => (p.taken || "").slice(0, 10))).size === 1;
 
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
     const GAP = 20;
     el.track.innerHTML = photos.map((p, i) =>
-      `<div class="lb-slide"><img class="lb-img" alt="${escHtml(A.title)} — foto ${i + 1}" width="${p.w}" height="${p.h}" decoding="async" draggable="false"></div>`).join("");
+      `<div class="lb-slide"><img class="lb-img" alt="${p.van ? `Foto van ${escHtml(p.van)}` : `${escHtml(A.title)} — foto ${i + 1}`}" width="${p.w}" height="${p.h}" decoding="async" draggable="false"></div>`).join("");
     const imgs = $$(".lb-img", el.track);
     const step = () => el.track.clientWidth + GAP;
     const indexAt = () => Math.max(0, Math.min(photos.length - 1, Math.round(el.track.scrollLeft / step())));
@@ -380,12 +388,15 @@
       if (Z.img && Z.img !== imgs[cur]) zReset(false);
       if (jump) el.track.scrollLeft = cur * step();
       const p = photos[cur];
-      el.count.textContent = `${cur + 1} van ${photos.length}`;
+      const groep = photos.filter((x) => x.van === p.van); // foto's van anderen tellen per persoon
+      el.count.textContent = `${groep.indexOf(p) + 1} van ${groep.length}`;
+      const vak = tiles.get(p.id) && tiles.get(p.id).closest("details");
+      if (vak) vak.open = true; // doorgeveegd of via een link: dan staat de foto straks ook open in het album
       {
         const t = p.taken ? new Date(p.taken) : null;
         const dateTxt = t ? t.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : A.title;
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
-        $(".lb-title", lb).innerHTML = p.sp
+        $(".lb-title", lb).innerHTML = p.van ? `<b>Foto van ${escHtml(p.van)}</b>` : p.sp
           ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? ", " + timeTxt : ""}</small>`
           : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
@@ -393,7 +404,7 @@
       spBox.hidden = !p.sp;
       if (p.sp) {
         const lvl = (p.sp.niveau || "").toLowerCase();
-        const kind = { geslacht: "Geslacht", soortgroep: "Soortgroep", familie: "Familie", orde: "Orde", sectie: "Sectie", groep: "Groep" }[lvl] || "Soort";
+        const kind = { geslacht: "Geslacht", soortgroep: "Soortgroep", familie: "Familie", orde: "Orde", klasse: "Klasse", sectie: "Sectie", groep: "Groep" }[lvl] || "Soort";
         const how = p.sp.bron === "iNaturalist"
           ? (p.sp.zeker ? "naam bevestigd door kenners op iNaturalist" : "naam nog niet bevestigd door kenners")
           : `${p.sp.zeker ? "zeker" : "onzeker"} gedetermineerd op waarneming.nl`;
@@ -477,6 +488,7 @@
     function open(i, instant = false, from = null) {
       lastFocus = document.activeElement;
       dismissReset(false);
+      if (photos.some((p) => p.van)) history.scrollRestoration = "manual"; // na het sluiten staat de laatst bekeken foto in beeld, niet de plek waar je begon
       if (!pushed) { history.pushState({ lb: 1 }, "", `#${photos[i].id}`); pushed = true; }
       lb.hidden = false;
       document.documentElement.classList.add("lb-open");
@@ -523,7 +535,7 @@
       }
       setTimeout(() => { if (lb.classList.contains("show")) return; lb.hidden = true; imgs.forEach((im) => { im.removeAttribute("src"); delete im.dataset.s; }); }, 200);
       el.menu.hidden = true;
-      if (!fromPop && pushed) { pushed = false; history.go(panelPushed ? -2 : -1); }
+      if (!fromPop && pushed) { closing = true; history.back(); } // popstate gaat door tot het album zelf
       else if (!fromPop) history.replaceState(null, "", location.pathname + location.search);
       pushed = panelPushed = false;
       (t || lastFocus).focus({ preventScroll: true });
@@ -583,6 +595,9 @@
     // vraag de browser de opslag (wie je bent) niet op te ruimen
     function keepStorage() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* */ } }
 
+    // naamplicht: zonder naam geen like of download, ook niet voor wie eerder "Niet nu" koos
+    const nameless = () => !store.get("fa_name") && (SITE.naamplicht || !store.get("fa_anon"));
+    // geeft true als je door mag
     function askName() {
       return new Promise((resolve) => {
         ask.hidden = false;
@@ -596,9 +611,9 @@
           ask.hidden = true;
           el.stage.inert = panel.inert = false;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
-          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else store.set("fa_anon", "1");
+          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else if (!SITE.naamplicht) store.set("fa_anon", "1");
           paintMe();
-          resolve();
+          resolve(!!name || !SITE.naamplicht);
         };
         askForm.onsubmit = (e) => { e.preventDefault(); done(askForm.elements.n.value.trim() || null); };
         $(".skip", ask).onclick = () => done(null);
@@ -609,7 +624,7 @@
       if (!state.on || !ask.hidden) return;
       const p = photos[cur], k = key(p);
       const was = state.mine.has(k);
-      if (!was && !store.get("fa_name") && !store.get("fa_anon")) await askName();
+      if (!was && nameless() && !(await askName())) return;
       if (!was) { el.pop.classList.remove("go"); void el.pop.offsetWidth; el.pop.classList.add("go"); }
       was ? state.mine.delete(k) : state.mine.add(k);
       state.likes[k] = Math.max(0, (state.likes[k] || 0) + (was ? -1 : 1));
@@ -752,11 +767,11 @@
     }
     el.dl.addEventListener("click", async (e) => {
       const log = state.on && DOWNLOADS, p = photos[cur];
-      const needName = log && !store.get("fa_name") && !store.get("fa_anon"); // eerst vragen wie je bent, dan pas downloaden
+      const needName = log && nameless(); // eerst vragen wie je bent, dan pas downloaden
       if (!needName && !viaMenu) { if (log) logDownload(key(p)); return toast("Foto wordt opgeslagen bij je downloads"); } // gewone download via de link
       e.preventDefault();
       if (viaMenu) fileOf(p).catch(() => {}); // alvast ophalen terwijl je je naam typt
-      if (needName) await askName();
+      if (needName && !(await askName())) return;
       if (await savePhotos([p]) && log) logDownload(key(p));
     });
 
@@ -781,6 +796,7 @@
       const b = $("button", favs);
       b.addEventListener("click", async () => {
         const ps = myPhotos();
+        if (SITE.naamplicht && nameless()) { open(photos.indexOf(ps[0])); if (!(await askName())) return; } // het naamvenster hoort bij de grote foto
         b.disabled = true;
         const ok = await savePhotos(ps);
         b.disabled = false;
@@ -1012,14 +1028,21 @@
       else if (e.key === "Escape") { if (!el.menu.hidden) el.menu.hidden = true; else if (isZoomed()) zReset(true); else if (panelMode && narrow()) setPanel(null); else close(); }
       else if (e.key.toLowerCase() === "l") toggleLike();
     });
-    window.addEventListener("popstate", () => {
-      if (panelPushed && !lb.hidden) { // terug met het vel open: alleen het vel dicht
+    window.addEventListener("popstate", (e) => {
+      const i = photos.findIndex((p) => `#${p.id}` === location.hash);
+      if (closing && i >= 0) { history.back(); return; }
+      closing = false;
+      const link = i >= 0 && !e.state; // een melding of link, niet de terug- of vooruitknop
+      if (link) history.replaceState({ lb: 1 }, "", location.hash);
+      if (panelPushed && !lb.hidden && !link) { // terug met het vel open: alleen het vel dicht
         panelPushed = false; setPanel(null, true, true);
         try { history.replaceState(history.state, "", `#${photos[cur].id}`); } catch (e) { /* */ }
         return;
       }
-      const i = photos.findIndex((p) => `#${p.id}` === location.hash);
-      if (i < 0) { pushed = false; close(true); } else if (lb.hidden) { pushed = true; open(i); } else show(i);
+      if (i < 0) {
+        pushed = false; close(true);
+        setTimeout(() => { if (lb.hidden) history.scrollRestoration = "auto"; }, 500); // later, want Safari zet de oude plek pas hierna terug
+      } else if (lb.hidden) { pushed = true; open(i); } else show(i, true);
     });
 
     loadStats();
