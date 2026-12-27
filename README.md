@@ -11,8 +11,8 @@ Eenmalig op een nieuwe Mac (ffmpeg is alleen nodig voor filmpjes):
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install pillow
-brew install ffmpeg
-cd worker && npm install
+brew install node ffmpeg
+npm install --prefix worker
 ```
 
 Nieuw album:

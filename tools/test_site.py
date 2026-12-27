@@ -16,10 +16,14 @@ import fotosite as fs
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLUG = "2026-01-01-x"
 
-# draait in de pagina, vóór app.js; met ?dicht is de opslag van de browser geblokkeerd
+# draait in de pagina, vóór app.js; met ?dicht is de opslag van de browser geblokkeerd en is een naam niet verplicht
 STAPPEN = """<style>.filmpje { margin-top: 3000px }</style><script>
-if (location.search === "?dicht") for (const k of ["getItem", "setItem"]) Storage.prototype[k] = () => { throw new Error("dicht"); };
-const $ = (s) => document.querySelector(s), meld = (x) => fetch("/api/klaar", { method: "POST", body: JSON.stringify(x) });
+const $ = (s) => document.querySelector(s);
+if (location.search === "?dicht") {
+  for (const k of ["getItem", "setItem"]) Storage.prototype[k] = () => { throw new Error("dicht"); };
+  $("#site-data").textContent = $("#site-data").textContent.replace('"naamplicht": true', '"naamplicht": false');
+}
+const meld = (x) => fetch("/api/klaar", { method: "POST", body: JSON.stringify(x) });
 const tot = (wat, f) => new Promise((ok, mis) => {
   const t = Date.now(), kijk = () => (f() ? ok() : Date.now() - t > 5000 ? mis(new Error("lukt niet: " + wat)) : setTimeout(kijk, 50));
   kijk();

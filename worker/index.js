@@ -209,8 +209,8 @@ export default {
             // nieuwe naam op dit toestel: bestaat deze persoon al (ander toestel)? dan herkennen en dezelfde schrijfwijze gebruiken
             const known = await saveName(db, client, likeName, now);
             if (known) { welcome = true; likeName = known; }
-          }
-          const me = likeName || before;
+          } else likeName = before; // de bewaarde schrijfwijze, anders vindt SQLite de andere toestellen niet
+          const me = likeName;
           const has = await db.prepare(`SELECT COUNT(*) AS n FROM likes WHERE photo=? AND ${DEVICES}`).bind(photo, client, me).first("n");
           // 'like' = gewenste stand (nieuwe site); zonder 'like' (oude versie in cache) = omschakelen
           const want = typeof b.like === "boolean" ? b.like : has === 0;
