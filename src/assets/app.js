@@ -543,11 +543,11 @@
     }
 
     function setPanel(mode, remember = true, fromPop = false) {
+      if (!mode && panelMode && panelPushed && !fromPop) history.back(); // popstate zet daarna het adres van de foto in beeld goed
       panelMode = mode;
       el.menu.hidden = true; el.more.setAttribute("aria-expanded", "false");
       // telefoon: de terugknop sluit eerst het vel, dan pas de foto
       if (mode && narrow() && pushed && !panelPushed) { try { history.pushState({ lb: 1, panel: 1 }, "", location.hash); panelPushed = true; } catch (e) { /* */ } }
-      else if (!mode && panelPushed) { panelPushed = false; if (!fromPop) history.back(); }
       lb.classList.toggle("panel-open", !!mode);
       lb.classList.toggle("mode-talk", mode === "talk");
       lb.classList.toggle("mode-info", mode === "info");
@@ -597,6 +597,7 @@
 
     // naamplicht: zonder naam geen like of download, ook niet voor wie eerder "Niet nu" koos
     const nameless = () => !store.get("fa_name") && (SITE.naamplicht || !store.get("fa_anon"));
+    let stopAsk;
     // geeft true als je door mag
     function askName() {
       return new Promise((resolve) => {
@@ -607,14 +608,15 @@
         save.disabled = !askForm.elements.n.value;
         askForm.elements.n.oninput = () => { save.disabled = !askForm.elements.n.value.trim(); };
         setTimeout(() => askForm.elements.n.focus(), 50);
-        const done = (name) => {
+        const done = (name, stop) => {
           ask.hidden = true;
           el.stage.inert = panel.inert = false;
           askForm.onsubmit = null; $(".skip", ask).onclick = null;
-          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else if (!SITE.naamplicht) store.set("fa_anon", "1");
+          if (name) { store.set("fa_name", name); el.form.elements.name.value = name; keepStorage(); toast(`Dank je, ${name}!`); } else if (!stop && !SITE.naamplicht) store.set("fa_anon", "1");
           paintMe();
-          resolve(!!name || !SITE.naamplicht);
+          resolve(!stop && (!!name || !SITE.naamplicht));
         };
+        stopAsk = () => done(null, true);
         askForm.onsubmit = (e) => { e.preventDefault(); done(askForm.elements.n.value.trim() || null); };
         $(".skip", ask).onclick = () => done(null);
       });
@@ -1029,6 +1031,7 @@
       else if (e.key.toLowerCase() === "l") toggleLike();
     });
     window.addEventListener("popstate", (e) => {
+      if (!ask.hidden) stopAsk(); // terug tijdens de naamvraag: geen like of download
       const i = photos.findIndex((p) => `#${p.id}` === location.hash);
       if (closing && i >= 0) { history.back(); return; }
       closing = false;

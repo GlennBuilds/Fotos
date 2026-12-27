@@ -73,9 +73,14 @@ async function likeNotify(env, photo, album, who, kind = "l") {
     click: photoUrl(env, photo),
   });
 }
-const saveName = (db, client, name, now) =>
-  db.prepare("INSERT INTO clients (client, name, updated) VALUES (?,?,?) ON CONFLICT(client) DO UPDATE SET name=excluded.name, updated=excluded.updated")
-    .bind(client, name, now).run();
+// Heeft een ander toestel deze naam al, dan dezelfde schrijfwijze bewaren en teruggeven: SQLite's lower() kent geen é.
+async function saveName(db, client, name, now) {
+  const { results } = await db.prepare("SELECT name FROM clients WHERE client <> ? ORDER BY updated DESC").bind(client).all();
+  const known = results.map((r) => r.name).find((n) => n.trim().toLowerCase() === name.toLowerCase());
+  await db.prepare("INSERT INTO clients (client, name, updated) VALUES (?,?,?) ON CONFLICT(client) DO UPDATE SET name=excluded.name, updated=excluded.updated")
+    .bind(client, known || name, now).run();
+  return known;
+}
 const cleanName = (n) => String(n || "").replace(/\s+/g, " ").trim().slice(0, 40);
 
 // Eén persoon = alle toestellen met dezelfde naam (hoofdletters/spaties maken niet uit); zonder naam = het toestel zelf.
@@ -202,10 +207,8 @@ export default {
           let welcome = false;
           if (likeName && likeName.toLowerCase() !== before.toLowerCase()) {
             // nieuwe naam op dit toestel: bestaat deze persoon al (ander toestel)? dan herkennen en dezelfde schrijfwijze gebruiken
-            const known = await db.prepare("SELECT name FROM clients WHERE lower(trim(name)) = lower(trim(?)) AND client <> ? ORDER BY updated DESC LIMIT 1")
-              .bind(likeName, client).first("name");
+            const known = await saveName(db, client, likeName, now);
             if (known) { welcome = true; likeName = known; }
-            await saveName(db, client, likeName, now);
           }
           const me = likeName || before;
           const has = await db.prepare(`SELECT COUNT(*) AS n FROM likes WHERE photo=? AND ${DEVICES}`).bind(photo, client, me).first("n");

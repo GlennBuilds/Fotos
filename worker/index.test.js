@@ -30,6 +30,11 @@ test("zelfde naam op twee toestellen = één persoon", async () => {
   assert.equal((await like("toestel-c3", "John", true)).count, 2);
   assert.deepEqual((await call("GET", "/stats?album=2026-01-01-test&client=toestel-b2")).mine, [FOTO]);
   assert.equal((await like("toestel-b2", "Oma", false)).count, 1); // weghalen op het ene toestel geldt voor de persoon
+  assert.equal((await like("toestel-d4", "Élise", true)).count, 2);
+  await call("POST", "/comments", { photo: "2026-01-01-test/9", client: "toestel-e5", name: "élise", text: "Mooi" }); // naam bewaard via een reactie
+  assert.equal((await like("toestel-e5", "élise", true)).count, 2);
+  const f = await like("toestel-f6", "ÉLISE", true);
+  assert.deepEqual([f.count, f.welcome], [2, "Élise"]);
 });
 
 test("één persoon met meer dan 100 toestellen kan blijven liken", async () => {
