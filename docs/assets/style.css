@@ -1,5 +1,4 @@
-/* Fotoalbum — stijl "Wandelkaart", warm: elk album is een kaartblad op linnen papier.
-   Kleur per rol, zoals een kaartlegenda: groen = natuur, terracotta = jouw like/actie, blauw = soort/link. */
+/* Fotoalbum: licht fotoboek. Foto's dragen de pagina, klassieke titels, dunne lijnen; rood (--weg) is alleen voor likes en "nieuw". */
 @font-face { font-family: "Red Hat Display"; font-style: normal; font-weight: 300 600; font-display: swap; src: url("redhat-latin.woff2") format("woff2"); }
 @font-face { font-family: "Red Hat Display"; font-style: italic; font-weight: 400; font-display: swap; src: url("redhat-latin-italic.woff2") format("woff2"); }
 @font-face { font-family: "Gilda Display"; font-style: normal; font-weight: 400; font-display: swap; src: url("gilda-latin.woff2") format("woff2"); }
@@ -8,7 +7,7 @@
   --paper: #eeece7; --sheet: #f9f8f5; --paper-2: #e0ddd6; --ink: #211e1a; --ink-2: #5e584f; --ink-3: #635d54; --line: #928b7f;
   --bos: #d9d4c9; --bos-ink: #3d372e; --water: #211e1a; --weg: #b3202b; --weg-licht: #ee6a6f; --dark: #141210; --dark-ink: #f0ebe2;
   --ink-rgb: 33, 30, 26; --dark-rgb: 20, 18, 16;
-  --hair: rgba(var(--ink-rgb), .16); --rule: 1px solid var(--line); --radius: 2px; --soft: none; --row-h: 390px;
+  --hair: rgba(var(--ink-rgb), .16); --rule: 1px solid var(--line); --radius: 2px; --row-h: 390px;
   --font: "Red Hat Display", "Helvetica Neue", Arial, sans-serif;
   --titel: "Gilda Display", Georgia, serif; --titel-w: 400; --titel-sp: -.01em; color-scheme: light;
 }
@@ -429,7 +428,7 @@ html:not(.show-counts) .badges { display: none; }
 .owner-head h1 { font: var(--titel-w) 49px/1.15 var(--titel); margin: 0; }
 .owner-head .back { padding: 0; margin: 0; }
 .owner h2 { font: 500 13px/1 var(--font); color: var(--ink-2); margin: 30px 0 10px; }
-.owner-card { background: var(--sheet); border-radius: var(--radius); box-shadow: var(--soft); padding: 14px 16px; margin-bottom: 14px; }
+.owner-card { background: var(--sheet); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
 .owner-card.setup h2 { font: 500 22px/1.15 var(--font); color: var(--ink); margin: 0 0 8px; }
 .owner-card.setup p { margin: 0 0 12px; font-size: 16px; }
 .owner-card h3, .wall-kop { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font: 500 20px/1.05 var(--font); margin: 0 0 10px; }
@@ -442,19 +441,16 @@ html:not(.show-counts) .badges { display: none; }
 .err { color: var(--ink); font-weight: 500; font-size: 15px; margin: 8px 0 0; }
 .err:empty { display: none; }
 .steps { padding-left: 20px; margin: 0; } .steps li { margin: 6px 0; }
-.people, .comments { list-style: none; margin: 0; padding: 0; }
-.people li, .comments li { padding: 10px 0; border-top: 1px solid var(--hair); }
-.people li:first-child, .comments li:first-child { border-top: 0; padding-top: 2px; }
-.people .who, .comments .who { font-size: 16px; }
-.comments { background: var(--sheet); border-radius: var(--radius); box-shadow: var(--soft); padding: 4px 16px; }
-.comments a { color: var(--water); }
-.comments p { margin: 2px 0 0; }
+.people { list-style: none; margin: 0; padding: 0; }
+.people li { padding: 10px 0; border-top: 1px solid var(--hair); }
+.people li:first-child { border-top: 0; padding-top: 2px; }
+.people .who { font-size: 16px; }
 .fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; margin-top: 8px; }
 .fotos a { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: 2px; background: var(--paper-2); }
 .fotos img { width: 100%; height: 100%; object-fit: cover; }
 .fotos b { position: absolute; left: 0; bottom: 0; padding: 2px 6px 3px;  background: rgba(var(--dark-rgb),.72); color: var(--dark-ink); font: 500 14px/1 var(--font); font-variant-numeric: tabular-nums; }
 .owner { display: flex; flex-direction: column; }
-.owner-card.setup.quiet { order: 5; margin-top: 30px; box-shadow: none; background: none; padding: 0; }
+.owner-card.setup.quiet { order: 5; margin-top: 30px; background: none; padding: 0; }
 .owner-card.setup.quiet summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--ink-2); font-size: 16px; }
 .owner-card.setup.quiet summary::after { content: "Instellingen"; margin-left: auto; color: var(--water); text-decoration: underline; text-underline-offset: 3px; }
 .owner-card.setup.quiet details[open] summary::after { content: "Sluiten"; }
