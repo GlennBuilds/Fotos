@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
@@ -157,11 +158,19 @@ assert {k: (v["sci"], v["nl"], v["niveau"], v["url"], v["zeker"]) for k, v in nu
 assert nu["zelfde_vondst"] == {"9": "1"}
 # eigen filmpjes in de bronmap: alleen met "films", en te grote filmpjes worden passend gemaakt
 fs.FILM_MAX = 60_000
-subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=2", "-b:v", "2M", str(src / "x-film-2.mp4")], check=True)
+subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=2", "-b:v", "2M", "-metadata", "creation_time=2026-01-01T09:30:00Z", str(src / "x-film-2.mp4")], check=True)
 fs.sync_album({**met, "films": True})
 film = [x for x in json.loads(m.read_text())["films"] if not x.get("van")]
-assert film == [{"id": "x-film-2"}], film
+assert film == [{"id": "x-film-2", "w": 960, "h": 720, "duur": 2, "taken": datetime(2026, 1, 1, 9, 30, tzinfo=timezone.utc).astimezone().replace(tzinfo=None).isoformat()}], film
 assert 0 < (fs.OUT / "img/2026-01-01-x/x-film-2.mp4").stat().st_size < 60_000
+
+# omslag met een eigen uitsnede: los bestand, de foto zelf blijft heel, en zonder uitsnede weer weg
+fs.sync_album({**met, "uitsnede": [10, 0, 50, 50]}, force=True)
+om = json.loads(m.read_text())["omslag"]
+with Image.open(fs.OUT / f"img/2026-01-01-x/{om['id']}-lg.jpg") as im:
+    assert im.size == (om["w"], om["h"]) and all(om["id"] != p["id"] for p in json.loads(m.read_text())["photos"])
+fs.sync_album(met)
+assert "omslag" not in json.loads(m.read_text()) and not list((fs.OUT / "img/2026-01-01-x").glob("omslag*"))
 
 print("ok")
 

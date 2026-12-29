@@ -100,6 +100,11 @@ def filmpjes(n):
     return f"{n}\u00a0filmpje{'s' if n > 1 else ''}"
 
 
+def tel(ps):
+    n = sum(1 for p in ps if p.get("film"))
+    return " en ".join(x for x in [fotos(len(ps) - n) if len(ps) > n else "", filmpjes(n) if n else ""] if x)
+
+
 def rating_of(path):
     m = RATING_RE.search(path.name)
     if m:
@@ -286,7 +291,8 @@ def sync_album(album, force=False):
     makers = album.get("bijdragen", [])
     photos.sort(key=lambda p: (1 + makers.index(p["van"]), "", int(re.search(r"\d*$", p["id"])[0] or 0), p["id"]) if p.get("van")
                 else (0, p.get("taken") or "", int(p["id"]) if p["id"].isdigit() else 0, p["id"]))
-    keep = {p["id"] for p in photos} | {x["id"] for x in films}
+    omslag = make_cover(album, photos, img_dir)
+    keep = {p["id"] for p in photos} | {x["id"] for x in films} | ({omslag["id"]} if omslag else set())
     for f in img_dir.glob("*.jpg"):
         stem = f.stem.rsplit("-", 1)[0]
         if f.name != "og.jpg" and stem not in keep:
@@ -300,11 +306,18 @@ def sync_album(album, force=False):
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-map_metadata", "-1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-b:v", str(int(FILM_MAX * 7 / duur - 128_000)),
                                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)], check=True)
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-frames:v", "1", "-vf", "scale=960:-2", str(beeld)], check=True)
+        with Image.open(beeld) as im:
+            f["w"], f["h"] = im.size
+        info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags=creation_time", "-of", "json", str(src_f)], check=True, capture_output=True).stdout)["format"]
+        f["duur"] = round(float(info["duration"]))
+        gemaakt = info.get("tags", {}).get("creation_time")  # in UTC
+        if gemaakt and not f.get("van"):
+            f["taken"] = dt.datetime.fromisoformat(gemaakt[:19] + "+00:00").astimezone().replace(tzinfo=None).isoformat()
     for f in img_dir.glob("*.mp4"):
         if f.stem not in {x["id"] for x in films}:
             f.unlink()
-    make_og(album, photos, img_dir)
-    save_json(manifest_path, {"slug": slug, "photos": photos, **({"films": films} if films else {})})
+    make_og(album, photos, img_dir, omslag)
+    save_json(manifest_path, {"slug": slug, "photos": photos, **({"films": films} if films else {}), **({"omslag": omslag} if omslag else {})})
     print(f"{slug}: {len(photos)} foto's (≥{min_rating}★)")
 
 
@@ -318,11 +331,27 @@ def pick_cover(album, photos):
     return max(landscape, key=lambda p: (p["rating"], -photos.index(p)))
 
 
-def make_og(album, photos, img_dir):
+def make_cover(album, photos, img_dir):
+    """"uitsnede": [links, boven, breedte, hoogte] in procenten van de omslagfoto; de foto in het album blijft heel."""
+    from PIL import Image
+    if not photos or not album.get("uitsnede"):
+        return None
+    p, (x, y, b, h) = pick_cover(album, photos), album["uitsnede"]
+    pid = f"omslag-{p['id']}-{x}-{y}-{b}-{h}"  # andere uitsnede = ander bestand, dus nooit een oude uit het geheugen van de browser
+    with Image.open(img_dir / f"{p['id']}-lg.jpg") as im:
+        lg = im.crop((im.width * x // 100, im.height * y // 100, im.width * (x + b) // 100, im.height * (y + h) // 100))
+        lg.save(img_dir / f"{pid}-lg.jpg", "JPEG", quality=88, optimize=True, progressive=True, icc_profile=im.info.get("icc_profile"))
+        sm = lg.copy()
+        sm.thumbnail((SM, SM), Image.LANCZOS)
+        sm.save(img_dir / f"{pid}-sm.jpg", "JPEG", quality=82, optimize=True, progressive=True, icc_profile=im.info.get("icc_profile"))
+    return {"id": pid, "w": lg.width, "h": lg.height, "sw": sm.width, "sh": sm.height}
+
+
+def make_og(album, photos, img_dir, cover=None):
     from PIL import Image, ImageOps
     if not photos:
         return
-    cover = pick_cover(album, photos)
+    cover = cover or pick_cover(album, photos)
     with Image.open(img_dir / f"{cover['id']}-lg.jpg") as im:
         og = ImageOps.fit(im, OG, Image.LANCZOS)
         og.save(img_dir / "og.jpg", "JPEG", quality=78, optimize=True, progressive=True)
@@ -333,6 +362,7 @@ ICON = {
     "search": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     "chev": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg>',
     "chevr": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5 16.5 12 9 19.5"/></svg>',
+    "play": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
     "down": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M8 11l4 4 4-4M5 20h14"/></svg>',
     "share": '<svg class="lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>',
 }
@@ -475,8 +505,8 @@ def build(force=False):
                 p["sp"] = {**dets[same[p["id"]]], "via": same[p["id"]]}
             if p.get("sp", {}).get("verborgen"):
                 p.pop("sp")
-        first, last = album_meta(a, photos)
-        cover = pick_cover(a, photos)
+        first, last = album_meta(a, photos + man.get("films", []))
+        cover = man.get("omslag") or pick_cover(a, photos)
         albums.append({**a, "photos": photos, "films": man.get("films", []), "first": first, "last": last, "cover_p": cover,
                        "date_label": date_range_label(first, last)})
     albums.sort(key=lambda a: a["first"], reverse=True)
@@ -515,6 +545,7 @@ def build(force=False):
     save_json(OUT / "fotonamen.json", {f"{x['slug']}/{p['id']}": (p["sp"].get("nl") or p["sp"]["sci"]) if p.get("sp") else f"{p['van']} {p['id'].rsplit('-', 1)[-1]}" if p.get("van") else f"Foto {i}"
                                        for x in albums for i, p in enumerate(x["photos"], 1)
                                        if p.get("sp") or not p["id"].isdigit()}  # soortnamen in meldingen
+              | {f"{x['slug']}/{f['id']}": f"{f.get('van', '')} filmpje {f['id'].rsplit('-', 1)[-1]}".strip().capitalize() for x in albums for f in x["films"]}
               | ({f"{x['slug']}/gastenboek": "Gastenboek" for x in albums} if gastenboek(site) else {}))
     write_404(site, base)
     print(f"Gebouwd: {len(albums)} album(s) → {OUT}")
@@ -625,6 +656,8 @@ def write_home(site, base, albums):
 
 def tile_alt(p, i, n):
     sp = p.get("sp")
+    if p.get("film"):
+        return "Filmpje" + (f" van {p['van']}" if p.get("van") else "")
     if p.get("van"):
         return f"Foto van {p['van']}"
     if not sp:
@@ -638,12 +671,20 @@ def write_album(site, base, a, newer, older):
     slug = a["slug"]
     photos = a["photos"]
     url = f"{base}album/{slug}/"
+    # filmpjes staan tussen de foto's: de eigen op tijd, die van anderen achter hun foto's; data["photos"] houdt dezelfde volgorde
+    films = [{**f, "film": f["duur"], "sw": f["w"], "sh": f["h"]} for f in a["films"]]
+    alles = photos + films
+    eigen = sorted((p for p in alles if not p.get("van")), key=lambda p: p.get("taken") or ("9" if p.get("film") else ""))
+    reeks = eigen + [p for naam in a.get("bijdragen", []) for p in alles if p.get("van") == naam]
     # groepeer per dag als het album meerdere dagen beslaat
     groups = {}
-    for p in (p for p in photos if not p.get("van")):
+    for p in eigen:
         d = a.get("dagen") is not False and p.get("taken", "")[:10] or "?"  # "dagen": false = één doorlopend raster
         groups.setdefault(d, []).append(p)
     multi = len(groups) > 1
+
+    def speel(duur):
+        return f'<span class="speel">{ICON["play"]}</span><span class="duur">{duur // 60}:{duur % 60:02}</span>'
 
     def raster(ps):
         tiles = []
@@ -655,8 +696,8 @@ def write_album(site, base, a, newer, older):
         for p, ar, m in zip(ps, ars, phone or [""] * len(ps)):
             tiles.append(
                 f'<a class="tile" href="#{p["id"]}" data-id="{p["id"]}" style="--ar:{ar:.4f};flex-grow:{ar * 100:.2f}{m};--c:{tint(slug, p["id"])}">'
-                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
-                f'width="{p["sw"]}" height="{p["sh"]}"><span class="badges"></span></a>')
+                f'<img src="{root}img/{slug}/{p["id"]}-sm.jpg" alt="{esc(tile_alt(p, 0 if p.get("film") else photos.index(p) + 1, len(photos)))}" loading="lazy" decoding="async" '
+                f'width="{p["sw"]}" height="{p["sh"]}">{speel(p["film"]) if p.get("film") else ""}<span class="badges"></span></a>')
         return f'<div class="grid{" ritme" if site.get("ritme") else ""}">{"".join(tiles)}</div>'
 
     sections = []
@@ -664,21 +705,14 @@ def write_album(site, base, a, newer, older):
         head = ""
         if multi and d != "?":
             dd = dt.date.fromisoformat(d)
-            head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{fotos(len(ps))}</small></h2>'
+            head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{tel(ps)}</small></h2>'
         sections.append(f'<section class="day">{head}{raster(ps)}</section>')
-
-    def film(fs, wie):
-        return "".join(f'<video class="filmpje" controls controlslist="nodownload" playsinline preload="none" poster="{root}img/{slug}/{x["id"]}-sm.jpg" data-src="{root}img/{slug}/{x["id"]}.mp4" aria-label="Filmpje{esc(wie)}"></video>' for x in fs)
-    eigen = [x for x in a["films"] if not x.get("van")]
-    if eigen:
-        sections.append(f'<section class="ook films"><h2>Filmpjes</h2>{film(eigen, "")}</section>')
 
     # foto's van anderen: per persoon een rij die uitklapt
     def maker(naam):
-        ps, fs = ([x for x in xs if x.get("van") == naam] for xs in (photos, a["films"]))
-        wat = " en ".join(x for x in [fotos(len(ps)) if ps else "", filmpjes(len(fs)) if fs else ""] if x)
-        eerste = next((p for p in ps if p["w"] > p["h"]), ps[0])["id"] if ps else fs[0]["id"]
-        return f'<details class="maker"><summary><img src="{root}img/{slug}/{eerste}-sm.jpg" alt="" loading="lazy"><span><b>{esc(naam)}</b><small>{wat}</small></span>{ICON["chevr"]}</summary>{raster(ps) if ps else ""}{film(fs, f" van {naam}")}</details>'
+        ps = [p for p in reeks if p.get("van") == naam]
+        eerste = next((p for p in ps if p["w"] > p["h"] and not p.get("film")), ps[0])["id"]
+        return f'<details class="maker"><summary><img src="{root}img/{slug}/{eerste}-sm.jpg" alt="" loading="lazy"><span><b>{esc(naam)}</b><small>{tel(ps)}</small></span>{ICON["chevr"]}</summary>{raster(ps)}</details>'
     if a.get("bijdragen"):
         sections.append(f'<section class="ook"><h2>Ook foto\'s van</h2>{"".join(map(maker, a["bijdragen"]))}</section>')
 
@@ -695,7 +729,7 @@ def write_album(site, base, a, newer, older):
     # twee gewone regels: waar en wanneer, en wat erin zit
     van = "" if site.get("afzender") is False else f' van {esc(site["owner"].split(" ")[0])}'
     waar = ", ".join(f"<span>{esc(x)}</span>" for x in [a.get("place"), a["date_label"], oud] if x)
-    facts = [f"<span>{fotos(len(photos))}{van}</span>", f"<span>{filmpjes(len(eigen))}</span>" if eigen else "", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
+    facts = [f"<span>{fotos(len(photos))}{van}</span>", f"<span>{filmpjes(len(films))}</span>" if films else "", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
     # veldgids: elke soort één keer, met de eerste foto ervan; tik = die foto groot
     gids = {}
     for p in photos:
@@ -727,7 +761,7 @@ def write_album(site, base, a, newer, older):
     # afsluiting: het album doorsturen (het hoofdkanaal is WhatsApp) en terug naar het overzicht
     share = "" if site.get("delen") is False else f'<button class="btn" type="button" id="share-album">{ICON["share"]}Stuur dit album door</button>'
     alle = f'<a class="btn quiet" href="{root}">Alle albums</a>' if newer or older or site.get("overzicht") else ""
-    end = (f'<section class="album-end"><p>Dat waren alle {fotos(len(photos))}</p>'
+    end = (f'<section class="album-end"><p>Dat waren alle {tel(alles)}</p>'
            f'<div class="end-actions">{share}{alle}</div></section>') if share or alle else ""
     c = a["cover_p"]
     body = f"""{header(site, root, back=bool(newer or older or site.get("overzicht")), title=a["title"])}
@@ -750,7 +784,7 @@ def write_album(site, base, a, newer, older):
 {footer(site)}"""
     data = {
         "slug": slug, "title": a["title"], "date": a["date_label"], "url": url,
-        "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp", "van") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in photos],
+        "photos": [{k: p[k] for k in ("id", "w", "h", "taken", "sp", "van", "film") + (("camera", "lens", "settings") if site.get("camera", True) else ()) if p.get(k)} for p in reeks],
         "dl": f"{a['first'].isoformat()}_{re.sub(r'[^A-Za-z0-9]+', '', a['title'].title())}",
     }
     descr = ", ".join(x for x in [a.get("place"), a["date_label"], fotos(len(photos))] if x)

@@ -17,7 +17,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLUG = "2026-01-01-x"
 
 # draait in de pagina, vóór app.js; met ?dicht is de opslag van de browser geblokkeerd en is een naam niet verplicht
-STAPPEN = """<style>.filmpje { margin-top: 3000px }</style><script>
+STAPPEN = """<script>
 const $ = (s) => document.querySelector(s);
 if (location.search === "?dicht") {
   for (const k of ["getItem", "setItem"]) Storage.prototype[k] = () => { throw new Error("dicht"); };
@@ -32,7 +32,7 @@ const toont = (id) => { // de foto staat open én is de foto die je in beeld zie
   const b = $(".lb-track"), i = PHOTOS.indexOf(id);
   return $(".lb").classList.contains("show") && location.hash === "#" + id && Math.abs(b.scrollLeft - i * (b.clientWidth + 20)) < 2;
 };
-const PHOTOS = ["1", "2", "bob-1"];
+const PHOTOS = ["1", "2", "bob-1", "bob-film-1"];
 const film = () => performance.getEntriesByType("resource").some((r) => r.name.endsWith(".mp4"));
 const kruisje = async (wat) => { $(".lb-close").click(); await tot(wat, () => $(".lb").hidden && !location.hash); };
 addEventListener("error", (e) => meld(e.message));
@@ -85,9 +85,14 @@ addEventListener("load", async () => {
     await tot("tweede like zonder nieuwe vraag", () => $(".lb-act.like").ariaPressed === "true" && $(".lb-ask").hidden);
     await kruisje("kruisje na liken");
     await new Promise((r) => setTimeout(r, 300));
-    if (!$(".maker").open || film()) throw new Error("filmpje opgehaald terwijl het niet in beeld is");
-    $(".filmpje").scrollIntoView();
-    await tot("filmpje ophalen in beeld", film);
+    if (!$(".maker").open || film()) throw new Error("filmpje opgehaald terwijl het niet open is");
+    $('.tile[data-id="bob-film-1"]').click();
+    await tot("filmpje openen", () => toont("bob-film-1") && $(".lb-title").textContent === "Filmpje van Bob");
+    $(".lb-play").click();
+    await tot("filmpje ophalen", film);
+    await tot("melding als het filmpje niet laadt", () => document.body.textContent.includes("Dit filmpje laadt niet") && !$(".busy"));
+    $(".lb-prev").click();
+    await tot("van het filmpje terug naar een foto", () => toont("bob-1"));
     meld("goed");
   } catch (e) { meld(e.message); }
 });
@@ -130,7 +135,7 @@ fs.save_json(fs.CATALOG, [{"slug": SLUG, "source": "map", "title": "Proef", "min
 fs.save_json(fs.SITE, {"title": "Proef", "owner": "Test", "base_url": "http://localhost/", "api": "x", "naamplicht": True})
 fs.cmd_sync(argparse.Namespace(slug=None, force=False))
 m = fs.DATA / f"{SLUG}.json"
-fs.save_json(m, {**fs.load_json(m, {}), "films": [{"id": "bob-film-1", "van": "Bob"}]})  # het filmpje zelf hoeft niet te bestaan
+fs.save_json(m, {**fs.load_json(m, {}), "films": [{"id": "bob-film-1", "van": "Bob", "w": 600, "h": 400, "duur": 9}]})  # het filmpje zelf hoeft niet te bestaan
 fs.build()
 pagina = fs.OUT / "album" / SLUG / "index.html"
 pagina.write_text(pagina.read_text("utf-8").replace("</body>", STAPPEN + "</body>"), "utf-8")

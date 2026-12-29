@@ -47,6 +47,7 @@
   }
 
   const I = {
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
     heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.4C1.4 7.6 3.7 4 7.3 4c2 0 3.6 1.1 4.7 2.7C13.1 5.1 14.7 4 16.7 4c3.6 0 5.9 3.6 4.6 7.1-1.8 4.8-9.3 9.4-9.3 9.4z"/></svg>',
     talk: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10H9l-5 4v-14z"/></svg>',
     down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
@@ -145,7 +146,8 @@
     const photos = A.photos;
     const root = "../../";
     const key = (p) => `${A.slug}/${p.id}`;
-    const src = (p, size) => `${root}img/${A.slug}/${p.id}-${size}.jpg`;
+    const soort = (p) => (p.film ? "Filmpje" : "Foto");
+    const src = (p, size) => `${root}img/${A.slug}/${p.id}${p.film && size === "lg" ? ".mp4" : `-${size}.jpg`}`;
     const state = { likes: {}, comments: {}, mine: new Set(), on: !!API };
     const tiles = new Map($$(".tile").map((t) => [t.dataset.id, t]));
 
@@ -161,18 +163,6 @@
       window.addEventListener("online", again);
       if (im.complete) failed(); // al mislukt voordat dit script draaide
     });
-
-    /* filmpjes van anderen: in één keer ophalen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet.
-       Pas als het filmpje (bijna) in beeld is: door de foto's vegen klapt het vak ook open.
-       shortcut: het hele filmpje komt dan binnen; bij lange filmpjes pas ophalen na een tik */
-    const filmZicht = new IntersectionObserver((xs) => xs.filter((x) => x.isIntersecting).forEach(({ target: v }) => {
-      filmZicht.unobserve(v);
-      fetch(v.dataset.src)
-        .then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); })
-        .then((b) => { v.src = URL.createObjectURL(b); })
-        .catch(() => setTimeout(() => filmZicht.observe(v), 5000)); // straks opnieuw, als het dan nog in beeld is
-    }), { rootMargin: "300px 0px" });
-    $$(".filmpje").forEach((v) => filmZicht.observe(v));
 
     /* albumtitel in de menubalk zodra de grote titel uit beeld is */
     const bigTitle = $(".album-head h1"), topbar = $(".topbar");
@@ -248,7 +238,7 @@
     // Schuifbaan zoals Foto's: alle foto's naast elkaar, de telefoon doet het vegen zelf (meeveren, uitlopen, vastklikken).
     const GAP = 20;
     el.track.innerHTML = photos.map((p, i) =>
-      `<div class="lb-slide"><img class="lb-img" alt="${p.van ? `Foto van ${escHtml(p.van)}` : `${escHtml(A.title)} — foto ${i + 1}`}" width="${p.w}" height="${p.h}" decoding="async" draggable="false"></div>`).join("");
+      `<div class="lb-slide${p.film ? " film" : ""}"><img class="lb-img" alt="${p.van ? `${soort(p)} van ${escHtml(p.van)}` : `${escHtml(A.title)} — ${soort(p).toLowerCase()} ${i + 1}`}" width="${p.w}" height="${p.h}" decoding="async" draggable="false">${p.film ? `<button class="lb-play" type="button" aria-label="Filmpje afspelen"><span class="speel">${I.play}</span></button>` : ""}</div>`).join("");
     const imgs = $$(".lb-img", el.track);
     const step = () => el.track.clientWidth + GAP;
     const indexAt = () => Math.max(0, Math.min(photos.length - 1, Math.round(el.track.scrollLeft / step())));
@@ -257,7 +247,7 @@
         const d = Math.abs(j - c), p = photos[j];
         if (d <= 1) {
           if (!im.dataset.s) { im.src = src(p, "sm"); im.dataset.s = "sm"; }
-          if (im.dataset.s === "sm") {
+          if (im.dataset.s === "sm" && !p.film) {
             const big = new Image();
             big.onload = () => { if (im.dataset.s === "lg-wait") { im.src = big.src; im.dataset.s = "lg"; } };
             big.onerror = () => {
@@ -384,6 +374,7 @@
 
     function show(i, jump = false) {
       if (flyer && i !== cur) killFly();
+      if (i !== cur) stopFilm();
       cur = Math.max(0, Math.min(photos.length - 1, i));
       if (Z.img && Z.img !== imgs[cur]) zReset(false);
       if (jump) el.track.scrollLeft = cur * step();
@@ -396,7 +387,7 @@
         const t = p.taken ? new Date(p.taken) : null;
         const dateTxt = t ? t.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : A.title;
         const timeTxt = t ? t.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
-        $(".lb-title", lb).innerHTML = p.van ? `<b>Foto van ${escHtml(p.van)}</b>` : p.sp
+        $(".lb-title", lb).innerHTML = p.van ? `<b>${soort(p)} van ${escHtml(p.van)}</b>` : p.sp
           ? `<b>${escHtml(spName(p.sp))}</b><small>${escHtml(dateTxt)}${timeTxt ? ", " + timeTxt : ""}</small>`
           : oneDay ? `<b>${escHtml(A.title)}</b>` : `<b>${escHtml(dateTxt)}</b><small>${escHtml(timeTxt)}</small>`;
       }
@@ -419,7 +410,8 @@
       const large = src(p, "lg");
       loadAround(cur);
       el.dl.href = large;
-      el.dl.setAttribute("download", `${A.dl}_${p.id}.jpg`);
+      el.dl.setAttribute("download", fileName(p));
+      if (p.film) filmT = setTimeout(() => fileOf(p).catch(() => {}), 400); // blijf je erbij, dan alvast ophalen: scheelt wachten na de tik
       const ex = [];
       if (p.taken) {
         const d = new Date(p.taken);
@@ -434,6 +426,30 @@
       if (panelMode === "talk") { clearTimeout(show.t); show.t = setTimeout(loadComments, 250); }
       syncPanel();
     }
+    // filmpje: in één keer ophalen, want de iPhone wil stukjes van een bestand en die geeft Cloudflare niet
+    // shortcut: het hele filmpje komt dan binnen; bij filmpjes van minuten is dat lang wachten
+    let film = null, filmT;
+    function stopFilm() {
+      clearTimeout(filmT);
+      if (!film) return;
+      film.vak.classList.remove("busy"); URL.revokeObjectURL(film.src); film.remove(); film = null;
+    }
+    async function playFilm() {
+      if (film) return;
+      const p = photos[cur], v = film = document.createElement("video");
+      v.vak = imgs[cur].parentElement; v.vak.classList.add("busy");
+      v.controls = v.playsInline = true; v.setAttribute("controlslist", "nodownload");
+      v.load(); // meteen na de tik, anders mag de iPhone na het ophalen niet zelf starten
+      try {
+        const f = await fileOf(p);
+        if (film !== v) return; // intussen doorgeveegd
+        v.src = URL.createObjectURL(f); v.vak.append(v); v.vak.classList.remove("busy");
+        v.play().catch(() => {}); // mag het niet, dan staat de knop van de speler er
+        v.focus({ preventScroll: true });
+      } catch (e) { if (film === v) { stopFilm(); toast("Dit filmpje laadt niet. Heb je verbinding?"); } }
+    }
+    el.track.addEventListener("click", (e) => { if (e.target.closest(".lb-play")) playFilm(); });
+
     // telefoon: het vel is zo hoog als de inhoud (info) en de foto krijgt de rest
     function syncPanel() {
       requestAnimationFrame(() => { if (panelMode) lb.style.setProperty("--ph", `${panel.offsetHeight}px`); });
@@ -506,7 +522,7 @@
         const box = t.getBoundingClientRect();
         if (box.bottom > 0 && box.top < innerHeight) {
           real.style.opacity = "0"; t.style.visibility = "hidden";
-          fly(im.currentSrc || im.src, stageRect(im.naturalWidth / im.naturalHeight), box, true, () => {
+          fly(im.currentSrc || im.src, photos[i].film ? photoRect(real) : stageRect(im.naturalWidth / im.naturalHeight), box, true, () => {
             t.style.visibility = "";
             // de grote foto overnemen zodra die er is (anders even de kleine laten staan)
             const reveal = () => { real.style.opacity = ""; };
@@ -517,7 +533,7 @@
     }
     function close(fromPop = false) {
       if (lb.hidden || !lb.classList.contains("show")) return;
-      zReset(false);
+      zReset(false); stopFilm();
       const t = tiles.get(photos[cur].id), real = imgs[cur];
       let flew = false;
       killFly();
@@ -735,12 +751,12 @@
     // iPhone/iPad: een download belandt in Bestanden; via het deelmenu kan het naar Foto's ("Bewaar afbeelding")
     const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const logDownload = (k) => api("/download", { method: "POST", body: { photo: k, client: clientId, name: store.get("fa_name") || "" } }).catch(() => {});
-    const fileName = (p) => `${A.dl}_${p.id}.jpg`;
+    const fileName = (p) => `${A.dl}_${p.id}.${p.film ? "mp4" : "jpg"}`;
     const viaMenu = iOS && navigator.canShare;
     const files = new Map(); // klaargezette bestanden: het deelmenu mag alleen vlak na een tik open
     function fileOf(p) {
       if (!files.has(p.id)) {
-        const f = fetch(src(p, "lg")).then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); }).then((b) => new File([b], fileName(p), { type: "image/jpeg" }));
+        const f = fetch(src(p, "lg")).then((r) => { if (!r.ok) throw new Error("niet geladen"); return r.blob(); }).then((b) => new File([b], fileName(p), { type: p.film ? "video/mp4" : "image/jpeg" }));
         f.catch(() => files.delete(p.id));
         files.set(p.id, f);
       }
@@ -749,7 +765,7 @@
     // geeft true als de foto's bewaard zijn (of aan het downloaden)
     async function savePhotos(ps) {
       if (viaMenu) {
-        toast(ps.length > 1 ? "Foto's ophalen… kies daarna ‘Bewaar afbeeldingen’" : "Foto ophalen… kies daarna ‘Bewaar afbeelding’");
+        toast(ps.length > 1 ? (ps.some((p) => p.film) ? "Ophalen… kies daarna ‘Bewaar’" : "Foto's ophalen… kies daarna ‘Bewaar afbeeldingen’") : `${soort(ps[0])} ophalen… kies daarna ‘Bewaar ${ps[0].film ? "video" : "afbeelding"}’`);
         try {
           const list = await Promise.all(ps.map(fileOf));
           if (!navigator.canShare({ files: list })) throw new Error("kan niet delen");
@@ -764,13 +780,13 @@
         if (n) await new Promise((r) => setTimeout(r, 400)); // de browser slaat downloads over die tegelijk komen
         const a = document.createElement("a"); a.href = src(p, "lg"); a.download = fileName(p); document.body.append(a); a.click(); a.remove();
       }
-      toast(ps.length > 1 ? "Foto's worden opgeslagen bij je downloads" : "Foto wordt opgeslagen bij je downloads");
+      toast(ps.length > 1 ? "Je favorieten worden opgeslagen bij je downloads" : `${soort(ps[0])} wordt opgeslagen bij je downloads`);
       return true;
     }
     el.dl.addEventListener("click", async (e) => {
       const log = state.on && DOWNLOADS, p = photos[cur];
       const needName = log && nameless(); // eerst vragen wie je bent, dan pas downloaden
-      if (!needName && !viaMenu) { if (log) logDownload(key(p)); return toast("Foto wordt opgeslagen bij je downloads"); } // gewone download via de link
+      if (!needName && !viaMenu) { if (log) logDownload(key(p)); return toast(`${soort(p)} wordt opgeslagen bij je downloads`); } // gewone download via de link
       e.preventDefault();
       if (viaMenu) fileOf(p).catch(() => {}); // alvast ophalen terwijl je je naam typt
       if (needName && !(await askName())) return;
@@ -787,7 +803,7 @@
       if (favs.dataset.k === k) return;
       favs.dataset.k = k;
       $("h2", favs).textContent = ps.length === 1 ? "Jouw favoriet" : `Jouw ${ps.length} favorieten`;
-      $(".fotos", favs).innerHTML = ps.map((p) => `<a href="#${escHtml(p.id)}" data-id="${escHtml(p.id)}"><img src="${src(p, "sm")}" alt="Foto ${photos.indexOf(p) + 1}" loading="lazy"></a>`).join("");
+      $(".fotos", favs).innerHTML = ps.map((p) => `<a href="#${escHtml(p.id)}" data-id="${escHtml(p.id)}"><img src="${src(p, "sm")}" alt="${soort(p)} ${photos.indexOf(p) + 1}" loading="lazy"></a>`).join("");
       $("button span", favs).textContent = ps.length === 1 ? "Sla hem op" : `Sla ze alle ${ps.length} op`;
     }
     if (favs) {
@@ -883,6 +899,7 @@
       if (Z.s <= 1.001) { img.style.transform = ""; Z.base = img.getBoundingClientRect(); }
     }
     function zTo(s, mx, my, anim) {
+      if (photos[cur].film) return; // een filmpje heeft zijn eigen knoppen
       s = Math.min(4, Math.max(1, s));
       const px = (mx - Z.base.left - Z.x) / Z.s, py = (my - Z.base.top - Z.y) / Z.s;
       Z.s = s; Z.x = mx - Z.base.left - s * px; Z.y = my - Z.base.top - s * py;
