@@ -189,7 +189,7 @@ html:not(.show-counts) .badges { display: none; }
 .maker[open] summary svg { transform: rotate(90deg); }
 .maker .grid { margin-top: 4px; margin-bottom: 18px; }
 .filmpje { display: block; width: 100%; max-height: 80svh; margin: 0 0 18px; background: var(--dark); }
-@media (max-width: 560px) { .filmpje { width: calc(100% + 44px); margin: -14px -22px 18px; } }
+@media (max-width: 560px) { .filmpje { width: calc(100% + 44px); margin: -14px -22px 18px; } .films .filmpje { margin-top: 0; } }
 .end-block { margin-top: 52px; max-width: 620px; }
 .end-block h2 { font: var(--titel-w) 30px/1.15 var(--titel); margin: 0 0 10px; }
 .end-block > p { margin: 0 0 16px; color: var(--ink-2); font-size: 16px; }

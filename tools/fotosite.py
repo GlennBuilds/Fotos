@@ -41,6 +41,7 @@ LG = 2560     # lange zijde grote weergave + download
 OG = (1200, 630)
 
 RATING_RE = re.compile(r"\((\d?)\*\)")
+FILM_MAX = 24_000_000  # Cloudflare weigert bestanden boven 25 MB
 NUM_RE = re.compile(r"-(\d+)(?:\(\d?\*\))?\.jpe?g$", re.I)
 XMP_RATING_RE = re.compile(rb'xmp:Rating(?:="|>)(-?\d)')
 
@@ -93,6 +94,10 @@ def esc(s):
 
 def fotos(n):
     return f"{n}\u00a0foto" + ("" if n == 1 else "'s")
+
+
+def filmpjes(n):
+    return f"{n}\u00a0filmpje{'s' if n > 1 else ''}"
 
 
 def rating_of(path):
@@ -196,9 +201,10 @@ def sync_album(album, force=False):
     jpgs = lambda d: sorted(p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
     files = jpgs(src)
     namen = {f.stem for f in files}  # een Live Photo heeft naast de jpg ook een filmpje
-    mist = [p.name for p in sorted(src.iterdir()) if p.suffix.lower() in (".heic", ".heif", ".png", ".webp", ".mov", ".mp4") and p.stem not in namen]
+    mist = [p.name for p in sorted(src.iterdir()) if p.suffix.lower() in (".heic", ".heif", ".png", ".webp", ".mov", ".mp4") and p.stem not in namen
+            and not (album.get("films") and p.suffix.lower() == ".mp4")]
     if mist:
-        print(f"  LET OP: niet op de site, hier kan alleen jpg: {', '.join(mist)}")
+        print(f"  LET OP: niet op de site, hier kan alleen jpg{' of mp4' if album.get('films') else ''}: {', '.join(mist)}")
     # "bewerkt": submap met nabewerkte versies (andere bestandsnaam) → die gebruiken i.p.v. het origineel; id blijft van het origineel
     edits = {}
     for e in jpgs(src / album["bewerkt"]) if album.get("bewerkt") else []:
@@ -224,6 +230,8 @@ def sync_album(album, force=False):
         picked[pid] = (f, r)
     # "bijdragen": foto's en filmpjes van anderen, uit bijdragen/<slug>/<naam>/<naam>-1.jpg enz.; de bestandsnaam is het fotonummer
     van, films = {}, []
+    if album.get("films"):  # eigen filmpjes, los tussen de foto's in de bronmap
+        films = [{"id": slugify(f.stem), "file": f} for f in sorted(src.glob("*.mp4"), key=lambda f: (int(re.search(r"\d*$", f.stem)[0] or 0), f.name)) if f.stem not in namen]
     for naam in album.get("bijdragen", []):
         d = ROOT / "bijdragen" / slug / naam
         inhoud = sorted(p for p in d.iterdir() if not p.name.startswith(".")) if d.is_dir() else []
@@ -287,6 +295,10 @@ def sync_album(album, force=False):
         src_f, out, beeld = f.pop("file"), img_dir / f"{f['id']}.mp4", img_dir / f"{f['id']}-sm.jpg"
         if not out.exists() or not beeld.exists() or out.stat().st_mtime < src_f.stat().st_mtime:
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-map_metadata", "-1", "-c", "copy", "-movflags", "+faststart", str(out)], check=True)
+            if out.stat().st_size > FILM_MAX:  # te groot: opnieuw inpakken, zo goed als past bij de lengte
+                duur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src_f)], check=True, capture_output=True, text=True).stdout)
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-map_metadata", "-1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-b:v", str(int(FILM_MAX * 7 / duur - 128_000)),
+                                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)], check=True)
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src_f), "-frames:v", "1", "-vf", "scale=960:-2", str(beeld)], check=True)
     for f in img_dir.glob("*.mp4"):
         if f.stem not in {x["id"] for x in films}:
@@ -629,7 +641,7 @@ def write_album(site, base, a, newer, older):
     # groepeer per dag als het album meerdere dagen beslaat
     groups = {}
     for p in (p for p in photos if not p.get("van")):
-        d = p.get("taken", "")[:10] or "?"
+        d = a.get("dagen") is not False and p.get("taken", "")[:10] or "?"  # "dagen": false = één doorlopend raster
         groups.setdefault(d, []).append(p)
     multi = len(groups) > 1
 
@@ -655,13 +667,18 @@ def write_album(site, base, a, newer, older):
             head = f'<h2 class="day-h">{esc(day_label(dd))}<small>{fotos(len(ps))}</small></h2>'
         sections.append(f'<section class="day">{head}{raster(ps)}</section>')
 
+    def film(fs, wie):
+        return "".join(f'<video class="filmpje" controls controlslist="nodownload" playsinline preload="none" poster="{root}img/{slug}/{x["id"]}-sm.jpg" data-src="{root}img/{slug}/{x["id"]}.mp4" aria-label="Filmpje{esc(wie)}"></video>' for x in fs)
+    eigen = [x for x in a["films"] if not x.get("van")]
+    if eigen:
+        sections.append(f'<section class="ook films"><h2>Filmpjes</h2>{film(eigen, "")}</section>')
+
     # foto's van anderen: per persoon een rij die uitklapt
     def maker(naam):
         ps, fs = ([x for x in xs if x.get("van") == naam] for xs in (photos, a["films"]))
-        wat = " en ".join(x for x in [fotos(len(ps)) if ps else "", f"{len(fs)}\u00a0filmpje{'s' if len(fs) > 1 else ''}" if fs else ""] if x)
+        wat = " en ".join(x for x in [fotos(len(ps)) if ps else "", filmpjes(len(fs)) if fs else ""] if x)
         eerste = next((p for p in ps if p["w"] > p["h"]), ps[0])["id"] if ps else fs[0]["id"]
-        film = "".join(f'<video class="filmpje" controls controlslist="nodownload" playsinline preload="none" poster="{root}img/{slug}/{x["id"]}-sm.jpg" data-src="{root}img/{slug}/{x["id"]}.mp4" aria-label="Filmpje van {esc(naam)}"></video>' for x in fs)
-        return f'<details class="maker"><summary><img src="{root}img/{slug}/{eerste}-sm.jpg" alt="" loading="lazy"><span><b>{esc(naam)}</b><small>{wat}</small></span>{ICON["chevr"]}</summary>{raster(ps) if ps else ""}{film}</details>'
+        return f'<details class="maker"><summary><img src="{root}img/{slug}/{eerste}-sm.jpg" alt="" loading="lazy"><span><b>{esc(naam)}</b><small>{wat}</small></span>{ICON["chevr"]}</summary>{raster(ps) if ps else ""}{film(fs, f" van {naam}")}</details>'
     if a.get("bijdragen"):
         sections.append(f'<section class="ook"><h2>Ook foto\'s van</h2>{"".join(map(maker, a["bijdragen"]))}</section>')
 
@@ -678,7 +695,7 @@ def write_album(site, base, a, newer, older):
     # twee gewone regels: waar en wanneer, en wat erin zit
     van = "" if site.get("afzender") is False else f' van {esc(site["owner"].split(" ")[0])}'
     waar = ", ".join(f"<span>{esc(x)}</span>" for x in [a.get("place"), a["date_label"], oud] if x)
-    facts = [f"<span>{fotos(len(photos))}{van}</span>", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
+    facts = [f"<span>{fotos(len(photos))}{van}</span>", f"<span>{filmpjes(len(eigen))}</span>" if eigen else "", (f'<button class="sp-link" type="button" aria-expanded="false" aria-controls="veldgids">{nsp}\u00a0soort{"en" if nsp != 1 else ""}</button>') if nsp else ""]
     # veldgids: elke soort één keer, met de eerste foto ervan; tik = die foto groot
     gids = {}
     for p in photos:

@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -154,6 +155,14 @@ assert {k: (v["sci"], v["nl"], v["niveau"], v["url"], v["zeker"]) for k, v in nu
     "1": ("Mycena inclinata", "Fraaisteelmycena", "Soort", "http://soort", True),
     "2": ("Insecta", "", "Klasse", "", False), "3": ("Insecta", "", "Klasse", "", False)}
 assert nu["zelfde_vondst"] == {"9": "1"}
+# eigen filmpjes in de bronmap: alleen met "films", en te grote filmpjes worden passend gemaakt
+fs.FILM_MAX = 60_000
+subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=2", "-b:v", "2M", str(src / "x-film-2.mp4")], check=True)
+fs.sync_album({**met, "films": True})
+film = [x for x in json.loads(m.read_text())["films"] if not x.get("van")]
+assert film == [{"id": "x-film-2"}], film
+assert 0 < (fs.OUT / "img/2026-01-01-x/x-film-2.mp4").stat().st_size < 60_000
+
 print("ok")
 
 # raster met ritme: alle foto's precies één keer, geen staande foto alleen als het anders kan
