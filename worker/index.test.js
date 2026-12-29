@@ -70,10 +70,7 @@ test("beheer alleen met sleutel, en een grens per IP-adres", async () => {
 });
 
 test("koppelcode: hooguit tien pogingen, ook tegelijk, en daarna niet meer te gebruiken", async () => {
-  const code = (tot, keer) => env.DB.batch([
-    env.DB.prepare("INSERT OR REPLACE INTO meta VALUES ('pair_code', ?)").bind(`123456|${tot}|${keer}`),
-    env.DB.prepare("INSERT OR REPLACE INTO meta VALUES ('pair_tries', '0')"),
-  ]);
+  const code = (tot, keer) => env.DB.prepare("INSERT OR REPLACE INTO meta VALUES ('pair_code', ?)").bind(`123456|${tot}|${keer}`).run();
   const koppel = (c) => call("POST", "/owner/pair", { code: c });
   await code(Date.now() - 1, 1);
   assert.equal((await koppel("123456")).status, 400); // verlopen
@@ -86,6 +83,8 @@ test("koppelcode: hooguit tien pogingen, ook tegelijk, en daarna niet meer te ge
   const fout = await Promise.all(Array.from({ length: 40 }, () => koppel("000000")));
   assert.equal(fout.filter((r) => r.error === "Onjuiste koppelcode.").length, 10);
   assert.equal((await koppel("123456")).status, 400); // goed geraden na tien fouten telt niet meer
+  await code(Date.now() + 90000, 1);
+  assert.equal((await koppel("123456")).status, 200); // een nieuwe code begint weer bij nul
 });
 
 test("hetzelfde toestel mag zich steeds opnieuw aanmelden voor meldingen", async () => {
@@ -111,6 +110,26 @@ test("bundel: één melding per persoon, pas als het stil is", async () => {
   assert.deepEqual(await cron(Date.now() + 1000), []); // nog bezig
   const m = await cron(Date.now() + 121000);
   assert.deepEqual(m.map((x) => x.title), ["❤️ Jo vond 3 foto's leuk en downloadde er 2", "⬇️ Iemand downloadde een foto"]);
-  assert.match(m[0].click, /beheer\/$/); assert.match(m[1].click, /#15$/);
+  assert.match(m[0].click, /beheer\/#/); assert.match(m[1].click, /#15$/);
   assert.deepEqual(await cron(Date.now() + 240000), []); // niet twee keer
+  // storing bij het versturen: niets aangekomen, dus de volgende ronde opnieuw
+  await call("POST", "/like", { photo: `${A}/16`, client: "toestel-bundel", name: "Jo", like: true }, aan);
+  await env.DB.prepare("INSERT INTO push_subs VALUES ('http://127.0.0.1:1/', 'x', 'x', 0)").run();
+  assert.equal((await cron(Date.now() + 121000)).length, 1);
+  await env.DB.prepare("DELETE FROM push_subs").run();
+  assert.equal((await cron(Date.now() + 121000)).length, 1);
+  assert.deepEqual(await cron(Date.now() + 121000), []);
+});
+
+test("besloten dienst antwoordt alleen aan de eigen site", async () => {
+  const dicht = { BESLOTEN: "on", ALLOWED_ORIGINS: "https://geheim.example" }, thuis = { Origin: "https://geheim.example" };
+  const bericht = { photo: "2026-01-01-test/gastenboek", client: "toestel-besloten", name: "Jo", text: "Hoi" };
+  for (const h of [{}, { Origin: "https://ander.example" }]) {
+    assert.equal((await call("GET", `/comments?photo=${bericht.photo}`, null, dicht, h)).status, 403);
+    assert.equal((await call("GET", "/stats?album=2026-01-01-test", null, dicht, h)).status, 403);
+    assert.equal((await call("POST", "/comments", bericht, dicht, h)).status, 403);
+  }
+  assert.equal((await call("POST", "/comments", bericht, dicht, thuis)).status, 200);
+  assert.equal((await call("GET", `/comments?photo=${bericht.photo}`, null, dicht, thuis)).comments.length, 1);
+  assert.equal((await call("GET", "/admin/likes", null, dicht, { Authorization: "Bearer sleutel" })).status, 200); // beheer heeft een eigen sleutel
 });

@@ -15,17 +15,22 @@ const PHOTO_RE = /^[a-z0-9-]{1,80}\/[a-z0-9-]{1,40}$/;
 const ALBUM_RE = /^[a-z0-9-]{1,80}$/;
 
 // ---- meldingen
-let titleCache = null, titleCacheAt = 0;
-async function albumTitle(env, slug) {
+const siteCache = {};
+// albums.json en fotonamen.json van de site, een uur bewaard; mislukt het ophalen, dan de volgende keer opnieuw
+async function siteJson(env, file) {
+  const c = siteCache[file];
+  if (c && Date.now() - c.at < 3600000) return c.data;
   try {
-    if (!titleCache || Date.now() - titleCacheAt > 3600000) {
-      const r = await fetch(env.SITE_URL + "albums.json", { cf: { cacheTtl: 300 } });
-      titleCache = r.ok ? await r.json() : {};
-      titleCacheAt = Date.now();
-    }
-  } catch (e) { titleCache = titleCache || {}; }
-  return titleCache[slug] || slug.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/-/g, " ");
+    const r = await fetch(env.SITE_URL + file, { cf: { cacheTtl: 300 } });
+    if (!r.ok) throw new Error(`status ${r.status}`);
+    siteCache[file] = { data: await r.json(), at: Date.now() };
+  } catch (e) { console.log("niet opgehaald", file, String(e)); }
+  return siteCache[file]?.data || {};
 }
+const albumTitle = async (env, slug) =>
+  (await siteJson(env, "albums.json"))[slug] || slug.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/-/g, " ");
+// Soortnamen per foto (uit de site, gemaakt door fotosite.py build) voor in meldingen.
+const photoNames = (env) => siteJson(env, "fotonamen.json");
 // Melding naar Glenns gekoppelde toestellen (eigen web push, zie push.js).
 async function notify(env, { title, message, click, tag }) {
   const res = await sendPush(env, { title, body: message, url: click, tag });
@@ -49,18 +54,6 @@ const photoUrl = (env, photo) => {
   return `${env.SITE_URL}album/${slug}/#${id}`;
 };
 
-// Soortnamen per foto (uit de site, gemaakt door fotosite.py build) voor in meldingen.
-let namesCache = null, namesCacheAt = 0;
-async function photoNames(env) {
-  try {
-    if (!namesCache || Date.now() - namesCacheAt > 3600000) {
-      const r = await fetch(env.SITE_URL + "fotonamen.json", { cf: { cacheTtl: 300 } });
-      namesCache = r.ok ? await r.json() : {};
-      namesCacheAt = Date.now();
-    }
-  } catch (e) { namesCache = namesCache || {}; }
-  return namesCache;
-}
 // Melding per like/download (direct). Vaste tag per persoon+foto: aan/uit/aan geeft geen stapel meldingen.
 async function likeNotify(env, photo, album, who, kind = "l") {
   if (env.BUNDEL === "on") return; // gaat via bundel()
@@ -107,10 +100,9 @@ async function bundel(env, now) {
   if (!rows.length) return [];
   const laatst = rows.at(-1).created;
   if (laatst > now - 120000 && rows[0].created > now - 900000) return [];
-  await zet(laatst);
   const names = await photoNames(env), personen = new Map();
   for (const r of rows) personen.set(r.pk, [...(personen.get(r.pk) || []), r]);
-  return Promise.all([...personen.values()].map(async (rs) => {
+  const berichten = await Promise.all([...personen.values()].map(async (rs) => {
     const wie = rs[0].wie || "Iemand", fotos = [...new Set(rs.map((r) => r.photo))];
     const n = (soort) => new Set(rs.filter((r) => r.soort === soort).map((r) => r.photo)).size;
     const l = n("likes"), d = n("downloads"), zoveel = (x) => (x === 1 ? "een foto" : `${x} foto's`);
@@ -119,17 +111,19 @@ async function bundel(env, now) {
       title: l ? `❤️ ${wie} vond ${zoveel(l)} leuk${d ? ` en downloadde er ${d}` : ""}` : `⬇️ ${wie} downloadde ${zoveel(d)}`,
       message: (fotos.length === 1 ? `${names[fotos[0]] || `Foto ${fotos[0].split("/")[1]}`} · ` : "") + titels.join(", "),
       tag: `b-${rs[0].pk}-${laatst}`,
-      click: fotos.length === 1 ? photoUrl(env, fotos[0]) : `${env.SITE_URL}beheer/`,
+      click: fotos.length === 1 ? photoUrl(env, fotos[0]) : `${env.SITE_URL}beheer/#nieuw`, // met #: anders stuurt een net geopende beginscherm-app door naar de albums
     };
   }));
+  // pas na het versturen afvinken: kwam er op geen enkel toestel iets aan (storing), dan de volgende ronde opnieuw
+  let klaar = false;
+  for (const b of berichten) { const r = await notify(env, b); klaar ||= r.sent > 0 || !r.total; }
+  if (klaar) await zet(laatst);
+  return berichten;
 }
 
 export default {
   async scheduled(event, env) {
-    if (env.BUNDEL !== "on") return [];
-    const berichten = await bundel(env, event.scheduledTime);
-    for (const b of berichten) await notify(env, b);
-    return berichten; // voor de test
+    return env.BUNDEL === "on" ? bundel(env, event.scheduledTime) : []; // antwoord is voor de test
   },
 
   async fetch(req, env, ctx) {
@@ -153,6 +147,8 @@ export default {
     const db = env.DB;
 
     try {
+      // BESLOTEN = "on": alleen antwoord aan de eigen site, want het adres daarvan is geheim en dat van deze dienst is te raden
+      if (env.BESLOTEN === "on" && !allowed.includes(origin) && !/^\/(owner|admin)\//.test(path)) return json(403, { error: "Geen toegang" });
       if (env.COMMENTS === "off" && path.startsWith("/comments")) return json(403, { error: "Reacties staan uit." });
       const own = path.match(/^\/comments\/(\d+)$/);
       if (req.method === "DELETE" && own) { // eigen reactie weghalen = verbergen (zelfde toestel)
@@ -254,7 +250,8 @@ export default {
         const verlopen = () => json(400, { error: "Deze koppelcode is verlopen of al gebruikt. Vraag een nieuwe aan." });
         if (!want || Date.now() > Number(exp)) return verlopen();
         // eerst tellen, dan pas nakijken: ook veel pogingen tegelijk komen niet boven de tien uit
-        const tries = await db.prepare("INSERT INTO meta (key, value) VALUES ('pair_tries', '1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1 RETURNING value").first("value");
+        const tries = await db.prepare("INSERT INTO meta (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1 RETURNING value")
+          .bind(`pair_tries ${want}|${exp}`).first("value"); // per code, dus een nieuwe code begint weer bij nul
         if (Number(tries) > 10) return verlopen();
         if (code !== want) return json(400, { error: "Onjuiste koppelcode." });
         const token = b64u(crypto.getRandomValues(new Uint8Array(32)));
@@ -264,7 +261,7 @@ export default {
           // code mag binnen de geldigheid een paar keer gebruikt worden (Safari en beginscherm-app hebben aparte opslag)
           Number(usesLeft) > 1
             ? db.prepare("UPDATE meta SET value=? WHERE key='pair_code'").bind(`${want}|${exp}|${Number(usesLeft) - 1}`)
-            : db.prepare("DELETE FROM meta WHERE key IN ('pair_code', 'pair_tries')"),
+            : db.prepare("DELETE FROM meta WHERE key LIKE 'pair_%'"),
         ]);
         return json(200, { token });
       }

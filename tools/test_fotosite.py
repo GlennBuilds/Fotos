@@ -94,6 +94,25 @@ Image.new("RGB", (40, 60), "green").save(bob / "bob-2.jpeg")  # zonder opnametij
 os.utime(bob / "bob-2.jpeg", (5000, 5000))
 assert stopt(fs.sync_album, met) and staat() == eerst
 fs.sync_album(met, force=True)
+# een foto die naar iemand anders verhuist (zelfde nummer) komt onder de nieuwe naam, en een naam mag veranderen
+van = lambda: {p["id"]: p.get("van") for p in json.loads((fs.DATA / "2026-01-01-x.json").read_text())["photos"] if p.get("van")}
+os.rename(bob / "bob-10.jpeg", bob.parent / "An/bob-10.jpeg")
+fs.sync_album(met)
+assert van() == {"bob-2": "Bob", "an-1": "An", "bob-10": "An"}
+os.rename(bob, bob.parent / "Bobbie")
+fs.sync_album({**met, "bijdragen": ["Bobbie", "An"]})
+assert van()["bob-2"] == "Bobbie"
+os.rename(bob.parent / "Bobbie", bob)
+# eigen map: wat geen jpg is wordt gemeld, behalve het filmpje dat bij een Live Photo hoort
+live = next(p for p in src.iterdir() if p.suffix == ".jpg")
+for n in ("los.HEIC", "los.mov", live.stem + ".mov"):
+    (src / n).write_bytes(b"x")
+uit = io.StringIO()
+with contextlib.redirect_stdout(uit):
+    fs.sync_album(met)
+assert "alleen jpg: los.HEIC, los.mov\n" in uit.getvalue()
+for n in ("los.HEIC", "los.mov", live.stem + ".mov"):
+    (src / n).unlink()
 (t / "bijdragen/2026-01-01-x/Leeg").mkdir()
 assert stopt(fs.sync_album, {**met, "bijdragen": ["Bob", "An", "Leeg"]})
 m = fs.DATA / "2026-01-01-x.json"

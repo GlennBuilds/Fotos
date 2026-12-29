@@ -44,12 +44,12 @@ class Handler(SimpleHTTPRequestHandler):
 def serve(out_dir, port, root):
     own = root / "api/wrangler.jsonc"  # de familiesite heeft eigen instellingen
     local = ["-c", str(own if own.exists() else WORKER / "wrangler.toml"), "--local", "--persist-to", str(root / ".dev/d1")]
-    seed = "INSERT OR REPLACE INTO meta VALUES ('pair_code', '123456|9999999999999|999'), ('pair_tries', '0')"
+    seed = "INSERT OR REPLACE INTO meta VALUES ('pair_code', '123456|9999999999999|999'); DELETE FROM meta WHERE key LIKE 'pair_tries%'"
     for sql in (["--file", str(WORKER / "schema.sql")], ["--command", seed]):
         subprocess.run([WRANGLER, "d1", "execute", "DB", *local, *sql], cwd=WORKER, check=True, stdout=subprocess.DEVNULL)
     Handler.api = f"http://127.0.0.1:{port + 1000}"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # anders blijft wrangler doordraaien
-    worker = subprocess.Popen([WRANGLER, "dev", *local, "--ip", "127.0.0.1", "--port", str(port + 1000), "--var", "ADMIN_KEY:dev-token"], cwd=WORKER, stdin=subprocess.DEVNULL)
+    worker = subprocess.Popen([WRANGLER, "dev", *local, "--ip", "127.0.0.1", "--port", str(port + 1000), "--var", "ADMIN_KEY:dev-token", "BESLOTEN:off"], cwd=WORKER, stdin=subprocess.DEVNULL)
     try:
         print(f"Fotoalbum lokaal: http://localhost:{port}/  (koppelcode 123456, Ctrl+C om te stoppen)", flush=True)
         ThreadingHTTPServer.request_queue_size = 128  # anders vallen foto's weg als de browser er veel tegelijk vraagt

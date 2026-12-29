@@ -195,6 +195,10 @@ def sync_album(album, force=False):
 
     jpgs = lambda d: sorted(p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith("."))
     files = jpgs(src)
+    namen = {f.stem for f in files}  # een Live Photo heeft naast de jpg ook een filmpje
+    mist = [p.name for p in sorted(src.iterdir()) if p.suffix.lower() in (".heic", ".heif", ".png", ".webp", ".mov", ".mp4") and p.stem not in namen]
+    if mist:
+        print(f"  LET OP: niet op de site, hier kan alleen jpg: {', '.join(mist)}")
     # "bewerkt": submap met nabewerkte versies (andere bestandsnaam) → die gebruiken i.p.v. het origineel; id blijft van het origineel
     edits = {}
     for e in jpgs(src / album["bewerkt"]) if album.get("bewerkt") else []:
@@ -245,6 +249,8 @@ def sync_album(album, force=False):
         prev = old.get(pid)
         if prev and not force and prev.get("src_mtime") == mtime and sm_p.exists() and lg_p.exists():
             prev["rating"] = r
+            prev.pop("van", None)  # de map bepaalt van wie de foto is, ook als hij later verhuist
+            prev.update({"van": van[pid]} if pid in van else {})
             photos.append(prev)
             continue
         print(f"  verwerken: {f.name}")
