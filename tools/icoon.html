@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>Icoon van de openbare fotosite: reiger in het riet, goudfolie op bordeaux linnen</title>
+<!-- Tekent het icoon in Chrome. Bestanden maken: .venv/bin/python tools/icoon.py -->
+<body style="margin:0;background:#eeece7;display:flex;gap:24px;align-items:flex-end;padding:24px"><script>
+const N=1024;
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function mask(draw,blur){const c=new OffscreenCanvas(N,N),x=c.getContext('2d');if(blur)x.filter=`blur(${blur}px)`;x.fillStyle='#fff';x.strokeStyle='#fff';draw(x);const d=x.getImageData(0,0,N,N).data,o=new Float32Array(N*N);for(let i=0;i<o.length;i++)o[i]=d[i*4+3]/255;return o}
+const mix=(a,b,t)=>a+(b-a)*t, cl=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), ss=(a,b,v)=>{v=cl((v-a)/(b-a));return v*v*(3-2*v)};
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const GOUD=[[0,'#5a3b16'],[.22,'#a87532'],[.42,'#dcb468'],[.56,'#fbeec4'],[.66,'#e6c480'],[.84,'#b07c37'],[1,'#6d4819']].map(([p,c])=>[p,hex(c)]);
+function goud(t){t=cl(t);for(let i=1;i<GOUD.length;i++)if(t<=GOUD[i][0]){const[a,A]=GOUD[i-1],[b,B]=GOUD[i],k=(t-a)/(b-a);return A.map((v,j)=>mix(v,B[j],k))}return GOUD.at(-1)[1]}
+function icoon({kleur,draw,P=9,rug=true,seed=7,weef=1}){
+  const r=rng(seed),K=Math.ceil(N/P)+2,A=[...Array(K)].map(()=>[r()*.5+.75,r()*.7-.35,r()*6.28]),B=[...Array(K)].map(()=>[r()*.5+.75,r()*.7-.35,r()*6.28]);
+  const H=new Float32Array(N*N),T=new Float32Array(N*N),m=mask(draw,1.1),mz=mask(draw,7),sch=mask(draw,14),k=hex(kleur);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=y*N+x,wx=x+1.3*Math.sin(y/61+A[(x/P|0)][2])+A[(x/P|0)][1],wy=y+1.3*Math.sin(x/57+B[(y/P|0)][2])+B[(y/P|0)][1];
+    const u=cl(wx/P,0,K-1.01),v=cl(wy/P,0,K-1.01),iu=u|0,iv=v|0,fu=u-iu-.5,fv=v-iv-.5,over=(iu+iv)&1;
+    const a=Math.sqrt(Math.max(0,1-3.6*fu*fu))*(over?1:.55)*(.86+.14*Math.cos(fv*3.1))*A[iu][0],b=Math.sqrt(Math.max(0,1-3.6*fv*fv))*(over?.55:1)*(.86+.14*Math.cos(fu*3.1))*B[iv][0];
+    let h=Math.max(a,b)*2.6*weef; T[i]=Math.max(a,b);
+    if(rug){const d=(x-168)/17;h-=20*Math.exp(-d*d);h+=5*Math.exp(-Math.pow((x-60)/95,2))}
+    H[i]=h*(1-.72*m[i])-9*mz[i];
+  }
+  const c=new OffscreenCanvas(N,N),X=c.getContext('2d'),im=X.createImageData(N,N),D=im.data,L=[-.46,-.62,.64],hv=[-.25,-.34,.906];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=y*N+x,x0=Math.max(0,x-1),x1=Math.min(N-1,x+1),y0=Math.max(0,y-1),y1=Math.min(N-1,y+1);
+    let nx=(H[y*N+x0]-H[y*N+x1])*.5,ny=(H[y0*N+x]-H[y1*N+x])*.5,q=1/Math.hypot(nx,ny,1.9);nx*=q;ny*=q;const nz=1.9*q;
+    const gl=1.13-.42*ss(.05,1.25,Math.hypot(x/N-.24,y/N-.16)),dif=Math.max(0,nx*L[0]+ny*L[1]+nz*L[2]);
+    const sp=Math.pow(Math.max(0,nx*hv[0]+ny*hv[1]+nz*hv[2]),18)*.05;
+    let col=k.map(v=>v*(.30+1.12*dif)*gl*(.80+.24*T[i])+sp*.6);
+    const sd=sch[i]*(1-m[i]);col=col.map(v=>v*(1-.34*sd));
+    if(m[i]>0){
+      const g=.5+.30*Math.sin((x*.72+y)/N*4.3-1.05)-nx*.62-ny*.74, f=goud(g*.92+.03), l=.80+.30*dif, s2=Math.pow(Math.max(0,nx*hv[0]+ny*hv[1]+nz*hv[2]),46)*.16;
+      col=col.map((v,j)=>mix(v,f[j]*l+s2,m[i]));
+    }
+    for(let j=0;j<3;j++)D[i*4+j]=255*cl(col[j]);D[i*4+3]=255;
+  }
+  X.putImageData(im,0,0);return c;
+}
+function klein(c,n){let a=c,w=N;while(w/2>=n){const d=new OffscreenCanvas(w/2,w/2),x=d.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(a,0,0,w/2,w/2);a=d;w/=2}const e=document.createElement('canvas');e.width=e.height=n;const x=e.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(a,0,0,n,n);return e}
+const weg=(x,f)=>{x.save();x.globalCompositeOperation='destination-out';f();x.restore()};
+const pad=(x,d)=>x.fill(new Path2D(d));
+const lijn=(x,w,d)=>{x.lineWidth=w;x.lineCap=x.lineJoin='round';x.stroke(new Path2D(d))};
+const blad2=(x,X,Y,a,l,b)=>{x.save();x.translate(X,Y);x.rotate(a);x.beginPath();x.moveTo(0,0);x.bezierCurveTo(l*.18,-b*.95,l*.62,-b*.95,l,0);x.bezierCurveTo(l*.62,b*.95,l*.18,b*.95,0,0);x.fill();x.restore()};
+const R=Math.PI/180;
+const oog=(x,X,Y,r)=>weg(x,()=>{x.beginPath();x.arc(X,Y,r,0,7);x.fill()});
+// reiger tussen het riet
+const reiger=x=>{for(const[X,a,l,b]of[[376,-98,300,24],[432,-80,240,22],[352,-112,200,20],[846,-78,330,24],[872,-66,220,20]])blad2(x,X,790,a*R,l,b);
+  lijn(x,10,'M836 790 C838 640 838 520 836 420');lijn(x,36,'M834 322 L836 404');lijn(x,9,'M833 306 L832 274');
+  lijn(x,10,'M400 790 C404 700 406 640 406 580');lijn(x,34,'M406 492 L406 562');lijn(x,8,'M406 476 L406 450');
+  weg(x,()=>lijn(x,24,RG));pad(x,RG);lijn(x,12,'M628 612 L622 790 L590 794');lijn(x,12,'M662 616 L690 700 L676 790 L646 794');
+  weg(x,()=>lijn(x,11,'M610 500 C660 520 710 560 744 612'));oog(x,536,296,9)};
+const RG='M392 318 L510 274 C534 258 566 266 578 292 C592 330 566 362 548 396 C532 428 544 452 574 456 C640 452 712 492 752 560 C776 602 792 634 806 676 C756 652 716 640 676 630 C598 616 536 584 520 528 C506 480 496 430 516 388 C530 358 548 336 538 318 C530 306 514 306 500 310 Z';
+const om=(d,k,dx,dy)=>x=>{x.save();x.translate(590+dx,512+dy);x.scale(k,k);x.translate(-590,-512);d(x);x.restore()};
+const C=icoon({kleur:'#4b1c22',draw:om(reiger,1.06,-14,-8)});
+for(const n of[512,192,180]){const e=document.createElement('img');e.id='i'+n;e.src=klein(C,n).toDataURL('image/png');e.style.borderRadius='22.5%';document.body.append(e)}
+</script>
